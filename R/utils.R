@@ -365,7 +365,21 @@ with_units <- function(expr) {
     if (inherits(unit_value, "try-error")) return(FALSE)
 
     converted <- try(units::convert_to_base(unit_value), silent = TRUE)
-    !inherits(converted, "try-error")
+    if (inherits(converted, "try-error")) return(FALSE)
+
+    # units <= 1.0-1 fails above for units added via install_unit(); later
+    # versions convert them to themselves. Base symbols outside the udunits
+    # database therefore also mark a custom unit.
+    base <- units(converted)
+    all(c(base$numerator, base$denominator) %in% .udunits_symbols())
+}
+
+.udunits_symbols <- function() {
+    if (is.null(.the$udunits_symbols)) {
+        db <- suppressMessages(units::valid_udunits())
+        .the$udunits_symbols <- unique(db$symbol[nzchar(db$symbol)])
+    }
+    .the$udunits_symbols
 }
 
 .cancel_unit_symbols <- function(var, symbols) {
