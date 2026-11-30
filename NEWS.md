@@ -2,8 +2,7 @@
 
 * Fixed parametrized initial values ignoring parameter overrides in lowered
   models and in batched rxode2 simulation of experiments.
-* Faster simulation of experiments with time-dependent parameters and of
-  observables with mixed units.
+* Faster simulation of experiments with time-dependent parameters.
 
 # compphysiol 0.5.6
 

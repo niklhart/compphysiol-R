@@ -116,7 +116,7 @@ as_observables_wide <- function(x) {
     if (length(unique(labels)) == 1L && nzchar(labels[1])) {
         value <- units::set_units(value, labels[1], mode = "standard")
     } else if (length(unique(labels)) > 1L) {
-        value <- .mixed_units(value, row_units)
+        value <- units::mixed_units(value, row_units)
     }
     schedule$value <- value
     .new_observation_data(schedule)

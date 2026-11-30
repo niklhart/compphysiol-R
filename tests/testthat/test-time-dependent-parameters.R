@@ -283,11 +283,3 @@ test_that("solver profile converter converts to solver units once per profile", 
     expect_identical(convert(other)$value, c(60000, 62000))
     expect_identical(convert(other)$method, "locf")
 })
-
-test_that("internal mixed_units builder is identical to units::mixed_units", {
-    value <- c(1.5, 2, 3, -4)
-    labels <- c("ug/L", "1", "ug/L", "mg/kg/h")
-    expect_identical(.mixed_units(value, labels), units::mixed_units(value, labels))
-    named <- setNames(value, letters[1:4])
-    expect_identical(.mixed_units(named, labels), units::mixed_units(named, labels))
-})
