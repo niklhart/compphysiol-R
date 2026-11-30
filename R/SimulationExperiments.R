@@ -21,7 +21,12 @@
                 .experiment_effective_start(experiments[[i]]$start)
             )
         }
-        template_parameters <- experiments[[1]]$parameters
+        # The template only fixes the time-dependent parameter interface; scalar
+        # values stay per experiment and must not become model defaults.
+        template_parameters <- .merge_ode_parameters(
+            model_parameters,
+            experiments[[1]]$parameters[names(dynamic_schema)]
+        )
         if (inherits(object, "compphysiol_rxode2_model")) {
             if (exists("artifact", envir = object$cache, inherits = FALSE)) {
                 artifact <- get("artifact", envir = object$cache, inherits = FALSE)

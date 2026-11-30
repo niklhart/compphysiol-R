@@ -97,3 +97,32 @@ test_that("initials resolves conversions through model parameters", {
     expect_named(C0, "c[molec, cmt]")
     expect_equal(C0[[1]], units::set_units(0, "g/L", mode = "standard"))
 })
+
+.parametrized_initial_model <- function() {
+    compartment_model() |>
+        add_compartment(name = "cen", volume = 1 [L]) |>
+        add_molecule(name = "A", cmt = "cen", type = "amount", initial = "A0 * r") |>
+        add_transport(from = "cen", to = NULL, molec = "A", rate = "k * a[A,cen]") |>
+        add_observable(C = c[A, cen]) |>
+        add_parameter(A0 = 10 [mg], r = 1, k = 0.1 [1/h])
+}
+
+test_that("lowering keeps parametrized initials symbolic even when defaults are known", {
+    model <- .parametrized_initial_model()
+
+    # the public extractor still evaluates with model defaults
+    expect_equal(initials(model)[[1]], units::set_units(10, "mg"))
+    # lowered models keep the expression
+    expect_identical(to_ode_model(model)$initials[[1]], quote(A0 * r))
+})
+
+test_that("lowered models honour overrides of parameters in initials", {
+    model <- .parametrized_initial_model()
+    time <- units::set_units(c(0, 1), "h")
+    params <- parameters(r = 3)
+    C0 <- function(sim) as.numeric(as_observables_long(sim)$value[[1]])
+
+    expect_equal(C0(simulate(model, time = time, parameters = params)), 30)
+    expect_equal(C0(simulate(to_ode_model(model), time = time, parameters = params)), 30)
+    expect_equal(C0(simulate(to_compiled_ode_model(model), time = time, parameters = params)), 30)
+})

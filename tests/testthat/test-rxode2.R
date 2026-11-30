@@ -185,3 +185,42 @@ test_that("rxode2 homogeneous preparation agrees with the fallback path", {
 
     expect_equal(optimized, unoptimized, tolerance = 1e-5)
 })
+
+test_that("batched rxode2 experiments use per-experiment parameters in initials", {
+    skip_if_not_installed("rxode2")
+    skip_on_cran()
+    model <- compartment_model() |>
+        add_compartment(name = "cen", volume = 1 [L]) |>
+        add_molecule(name = "A", cmt = "cen", type = "amount", initial = "A0 * r") |>
+        add_transport(from = "cen", to = NULL, molec = "A", rate = "k * Q * a[A,cen]") |>
+        add_observable(C = c[A, cen]) |>
+        add_parameter(A0 = 10 [mg])
+    model_default_r <- add_parameter(model, r = 1)
+    individuals <- parameter_sets(
+        parameters(r = 1, k = 0.1 [1/h]),
+        parameters(r = 3, k = 1 [1/h])
+    )
+    schedule <- observation_schedule(time = c(0, 1) [h], observable = c("C", "C"))
+    prototype <- function(Q) {
+        experiment(parameters = parameters(Q = Q), dosing = dosing(),
+                   observations = schedule, start = 0 [h])
+    }
+    scalar <- overlay_parameter(prototype(1), individuals)
+    dynamic <- overlay_parameter(
+        prototype(interpolate(time = c(0, 10) [h], value = c(1, 2))),
+        individuals
+    )
+    C0 <- function(sim) {
+        obs <- as_observables_long(sim)
+        as.numeric(obs$value[as.numeric(obs$time) == 0])
+    }
+    engine <- rxode2_engine()
+
+    # time-dependent parameter must not freeze experiment 1's initial values
+    expect_equal(C0(simulate(model, experiment = dynamic, engine = engine)), c(10, 30))
+    # model defaults for initial parameters must not freeze them either
+    expect_equal(C0(simulate(model_default_r, experiment = scalar, engine = engine)), c(10, 30))
+    expect_equal(C0(simulate(model_default_r, experiment = dynamic, engine = engine)), c(10, 30))
+    expect_equal(C0(simulate(to_rxode2_model(model_default_r), experiment = scalar, engine = engine)), c(10, 30))
+    expect_equal(C0(simulate(to_compiled_ode_model(model_default_r), experiment = scalar)), c(10, 30))
+})

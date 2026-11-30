@@ -423,8 +423,16 @@ wire <- function(model, what = c("molec", "cmt")) {
 #' initials(model, type = "c[] only") # concentrations as specified
 #' @export
 initials <- function(model, type = c("a[] or c[]", "c[] or a[]", "a[] only", "c[] only")) {
-    # input checking
     .check_class(model, "compphysiol_compartment_model")
+    type <- match.arg(type)
+    .model_initials(model, type) |>
+        .evaluate_initials(model$parameters, allow_unresolved = TRUE)
+}
+
+# Initial state expressions after amount/concentration conversion, without
+# substituting model parameter values. Lowering must use this so that
+# parametrized initials stay parametrized and can be overridden per simulation.
+.model_initials <- function(model, type = c("a[] or c[]", "c[] or a[]", "a[] only", "c[] only")) {
     type <- match.arg(type)
 
     # Early return for empty compartments and molecules: return empty named list
@@ -480,8 +488,7 @@ initials <- function(model, type = c("a[] or c[]", "c[] or a[]", "a[] only", "c[
         }
     )
 
-    setNames(init, nm = name) |>
-        .evaluate_initials(model$parameters, allow_unresolved = TRUE)
+    setNames(init, nm = name)
 }
 
 .initial_resolve_volume <- function(vol) {

@@ -27,7 +27,10 @@ to_process_model.compphysiol_compartment_model <- function(model) {
     model <- model |> wire() |> make_depot()
     .ode_model_check_transport_compartments(model)
 
-    y0_dsl <- initials(model)
+    # Only parameter-free initial expressions are folded; parametrized ones stay
+    # symbolic so lowered models honour parameter overrides.
+    y0_dsl <- .model_initials(model) |>
+        .evaluate_initials(parameters(), allow_unresolved = TRUE)
     dsl_state_names <- names(y0_dsl)
     state_info <- .ode_model_state_info(model, dsl_state_names)
     name2idx <- setNames(state_info$index, state_info$dsl_name)

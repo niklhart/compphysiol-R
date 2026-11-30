@@ -1,3 +1,8 @@
+# compphysiol (development version)
+
+* Fixed parametrized initial values ignoring parameter overrides in lowered
+  models and in batched rxode2 simulation of experiments.
+
 # compphysiol 0.5.6
 
 * Initial CRAN submission.
