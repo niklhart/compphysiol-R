@@ -320,11 +320,12 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
         records <- do.call(rbind, records)
         records[order(records$id, records$time, -records$evid), , drop = FALSE]
     }
+    solver_profile <- .interpolation_solver_converter(dimensions)
     record_parts <- split(records, records$id)
     record_parts <- lapply(seq_along(experiments), function(i) {
         .rxode2_add_dynamic_records(
             record_parts[[as.character(i)]], supplied[[i]], dimensions,
-            object$identifiers$parameters, id = i
+            object$identifiers$parameters, id = i, solver_profile = solver_profile
         )
     })
     records <- do.call(rbind, record_parts)
@@ -377,7 +378,8 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
                 shared_observation_plan
             } else {
                 prepared$observation_plans[[i]]
-            }
+            },
+            solver_profile = solver_profile
         )
         observable_tables[[i]] <- observables
     }
@@ -446,15 +448,17 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
     )
 }
 
-.rxode2_add_dynamic_records <- function(records, parameters, dimensions, identifiers, id = NULL) {
+.rxode2_add_dynamic_records <- function(records, parameters, dimensions, identifiers, id = NULL,
+                                        solver_profile = .interpolation_solver_converter(dimensions)) {
     dynamic <- .interpolation_parameter_names(parameters)
     if (!length(dynamic)) return(records)
     if (!"evid" %in% names(records)) records$evid <- 0L
     if (!"cmt" %in% names(records)) records$cmt <- NA_character_
     if (!"amt" %in% names(records)) records$amt <- NA_real_
-    knot_times <- unique(unlist(lapply(dynamic, function(name) {
-        as.numeric(.to_dimensions_value(parameters[[name]]$time, dimensions))
-    })))
+    solver_profiles <- lapply(setNames(dynamic, dynamic), function(name) {
+        solver_profile(parameters[[name]])
+    })
+    knot_times <- unique(unlist(lapply(solver_profiles, `[[`, "time"), use.names = FALSE))
     knot_times <- knot_times[
         knot_times >= min(records$time) & knot_times <= max(records$time)
     ]
@@ -471,17 +475,7 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
         records <- rbind(records, extra)
     }
     for (name in dynamic) {
-        profile <- parameters[[name]]
-        solver_profile <- interpolate(
-            as.numeric(.to_dimensions_value(profile$time, dimensions)),
-            as.numeric(.to_dimensions_value(profile$value, dimensions)),
-            method = profile$method
-        )
-        records[[identifiers[[name]]]] <- vapply(
-            records$time,
-            function(time) .interpolation_value(solver_profile, time),
-            numeric(1)
-        )
+        records[[identifiers[[name]]]] <- .interpolation_values(solver_profiles[[name]], records$time)
     }
     records[order(records$time, -records$evid), , drop = FALSE]
 }

@@ -366,6 +366,7 @@
                           observation, theta_parameters, individual,
                           dynamic_schema = character()) {
     experiments <- .experiments_elements(problem$experiments)
+    solver_profile <- .interpolation_solver_converter(dimensions)
     rows <- lapply(seq_along(experiments), function(i) {
         experiment <- experiments[[i]]
         experiment$parameters <- .normalize_dynamic_parameters(
@@ -431,15 +432,8 @@
         out <- rbind(doses, obs, knots)
         for (name in names(dynamic_schema)) {
             backend <- .nlmixr2_parameter_id(executable, name, fallback = FALSE)
-            profile <- experiment$parameters[[name]]
-            solver_profile <- interpolate(
-                as.numeric(.to_dimensions_value(profile$time, dimensions)),
-                as.numeric(.to_dimensions_value(profile$value, dimensions)),
-                method = profile$method
-            )
-            out[[backend]] <- vapply(
-                out$TIME, function(time) .interpolation_value(solver_profile, time),
-                numeric(1)
+            out[[backend]] <- .interpolation_values(
+                solver_profile(experiment$parameters[[name]]), out$TIME
             )
         }
         out[order(out$TIME, -out$EVID), , drop = FALSE]

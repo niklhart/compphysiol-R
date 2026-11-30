@@ -116,7 +116,7 @@ as_observables_wide <- function(x) {
     if (length(unique(labels)) == 1L && nzchar(labels[1])) {
         value <- units::set_units(value, labels[1], mode = "standard")
     } else if (length(unique(labels)) > 1L) {
-        value <- units::mixed_units(value, row_units)
+        value <- .mixed_units(value, row_units)
     }
     schedule$value <- value
     .new_observation_data(schedule)
@@ -124,7 +124,8 @@ as_observables_wide <- function(x) {
 
 .simulation_observables <- function(
     solver_output, time, model, odeinfo, solver_time, dimensions,
-    parameters = model$parameters, observation_plan = NULL
+    parameters = model$parameters, observation_plan = NULL,
+    solver_profile = .interpolation_solver_converter(dimensions)
 ) {
     if (!length(odeinfo$obsFuncs)) return(NULL)
     schedule <- attr(model, "observation_schedule")
@@ -150,7 +151,8 @@ as_observables_wide <- function(x) {
         values <- .simulation_observable_columns(
             solver_output[evaluation$solver_indices, , drop = FALSE],
             time[evaluation$solver_indices], model, info,
-            solver_output[evaluation$solver_indices, "time"], dimensions, parameters
+            solver_output[evaluation$solver_indices, "time"], dimensions, parameters,
+            solver_profile = solver_profile
         )
         for (observable_index in evaluation$observable_indices) {
             nm <- observation_plan$observable_names[[observable_index]]

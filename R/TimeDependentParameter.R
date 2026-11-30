@@ -113,6 +113,37 @@ interpolate <- function(time, value, method = c("linear", "locf")) {
     merged
 }
 
+# Internal constructor without NSE handling or validation, for profiles derived
+# from an already valid interpolation.
+.new_interpolation <- function(time, value, method) {
+    structure(
+        list(time = time, value = value, method = method),
+        class = .compphysiol_class("compphysiol_interpolation")
+    )
+}
+
+# Returns a function converting an interpolation into its unit-free solver
+# form in `dimensions`. Conversions are memoized, so profiles shared across
+# experiments or observable groups are converted once. Conversion to solver
+# units is monotone, so knots stay sorted and unique.
+.interpolation_solver_converter <- function(dimensions) {
+    originals <- list()
+    converted <- list()
+    function(profile) {
+        for (k in seq_along(originals)) {
+            if (identical(originals[[k]], profile)) return(converted[[k]])
+        }
+        out <- .new_interpolation(
+            as.numeric(.to_dimensions_value(profile$time, dimensions)),
+            as.numeric(.to_dimensions_value(profile$value, dimensions)),
+            profile$method
+        )
+        originals[[length(originals) + 1L]] <<- profile
+        converted[[length(converted) + 1L]] <<- out
+        out
+    }
+}
+
 .interpolation_solver_profile <- function(x, dimensions) {
     cbind(
         time = as.numeric(.to_dimensions_value(x$time, dimensions)),
@@ -132,6 +163,13 @@ print.compphysiol_interpolation <- function(x, ...) {
 }
 
 .interpolation_value <- function(x, time) {
+    .interpolation_values(x, time)
+}
+
+# Vectorized over `time`. Knots are sorted and unique (guaranteed by
+# interpolate()), so findInterval() gives the last knot at or before each time.
+# The linear formula matches the former scalar evaluator term by term.
+.interpolation_values <- function(x, time) {
     if (!.is_interpolation(x)) stop("Expected an interpolation parameter value.", call. = FALSE)
     profile_time <- x$time
     if (inherits(profile_time, "units") != inherits(time, "units")) {
@@ -145,17 +183,22 @@ print.compphysiol_interpolation <- function(x, ...) {
     }
     at <- as.numeric(time)
     scheduled <- as.numeric(profile_time)
-    if (at < scheduled[[1]]) {
+    if (any(at < scheduled[[1]])) {
         stop("Cannot evaluate a time-dependent parameter before its first scheduled time.", call. = FALSE)
     }
-    if (identical(x$method, "locf") || length(scheduled) == 1L) {
-        return(x$value[[max(which(scheduled <= at))]])
+    idx <- findInterval(at, scheduled)
+    out <- x$value[idx]
+    names(out) <- NULL
+    n <- length(scheduled)
+    if (identical(x$method, "locf") || n == 1L) return(out)
+    inner <- idx < n
+    if (any(inner)) {
+        left <- idx[inner]
+        right <- left + 1L
+        fraction <- (at[inner] - scheduled[left]) / (scheduled[right] - scheduled[left])
+        out[inner] <- x$value[left] + fraction * (x$value[right] - x$value[left])
     }
-    if (at >= scheduled[[length(scheduled)]]) return(x$value[[length(scheduled)]])
-    right <- which(scheduled > at)[[1]]
-    left <- right - 1L
-    fraction <- (at - scheduled[[left]]) / (scheduled[[right]] - scheduled[[left]])
-    x$value[[left]] + fraction * (x$value[[right]] - x$value[[left]])
+    out
 }
 
 .parameters_at_time <- function(parameters, time) {

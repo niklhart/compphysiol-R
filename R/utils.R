@@ -434,6 +434,24 @@ with_units <- function(expr) {
         vapply(function(x) units::set_units(x, NULL), numeric(1))
 }
 
+# Equivalent to units::mixed_units(x, labels), which parses the unit label of
+# every element; here each distinct label is parsed once and reused.
+.mixed_units <- function(x, labels) {
+    stopifnot(is.numeric(x), is.character(labels), length(x) == length(labels))
+    distinct <- unique(labels)
+    parsed <- lapply(distinct, function(label) {
+        attr(units::set_units(1, label, mode = "standard"), "units")
+    })
+    which_unit <- match(labels, distinct)
+    nms <- names(x)
+    x <- as.numeric(x)
+    out <- lapply(seq_along(x), function(i) {
+        structure(x[[i]], units = parsed[[which_unit[[i]]]], class = "units")
+    })
+    names(out) <- nms
+    structure(out, class = c("mixed_units", "list"))
+}
+
 .to_dimensions_value <- function(var, dimensions) {
     if (!inherits(var, "units")) return(var)
     var <- do.call(.to_dimensions, c(list(var), dimensions))

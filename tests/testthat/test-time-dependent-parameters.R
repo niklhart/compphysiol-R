@@ -215,3 +215,79 @@ test_that("interpolate accepts unit shorthand for time and value", {
     )
     expect_equal(shorthand, explicit)
 })
+
+test_that("vectorized interpolation evaluates linear profiles at, between and after knots", {
+    profile <- interpolate(c(0, 2, 4), c(1, 5, 3))
+    time <- c(0, 1, 2, 3, 4, 5, 100)
+    expect_identical(
+        .interpolation_values(profile, time),
+        c(1, 3, 5, 4, 3, 3, 3)
+    )
+    expect_identical(.interpolation_values(profile, numeric()), numeric())
+})
+
+test_that("vectorized interpolation evaluates locf and single-knot profiles", {
+    locf <- interpolate(c(0, 2, 4), c(1, 5, 3), method = "locf")
+    expect_identical(
+        .interpolation_values(locf, c(0, 1.9, 2, 3, 4, 10)),
+        c(1, 1, 5, 5, 3, 3)
+    )
+    single <- interpolate(1, 7)
+    expect_identical(.interpolation_values(single, c(1, 2, 50)), c(7, 7, 7))
+})
+
+test_that("vectorized interpolation rejects times before the first knot", {
+    profile <- interpolate(c(1, 2), c(1, 2))
+    expect_error(
+        .interpolation_values(profile, c(1, 0.5, 2)),
+        "before its first scheduled time"
+    )
+    expect_error(
+        .interpolation_value(profile, 0),
+        "before its first scheduled time"
+    )
+})
+
+test_that("vectorized interpolation matches scalar evaluation", {
+    set.seed(42)
+    for (method in c("linear", "locf")) {
+        for (n in c(1, 2, 9)) {
+            knots <- sort(runif(n, 0, 10))
+            profile <- interpolate(knots, rnorm(n), method = method)
+            time <- c(knots, runif(50, knots[[1]], 15))
+            expect_identical(
+                .interpolation_values(profile, time),
+                vapply(time, function(t) .interpolation_value(profile, t), numeric(1))
+            )
+        }
+    }
+    # unit-aware profiles keep converting the evaluation time
+    bw <- interpolate(c(0, 1) [d], c(70, 72) [kg])
+    expect_equal(
+        .interpolation_values(bw, units::set_units(c(0, 12, 48), "h")),
+        units::set_units(c(70, 71, 72), "kg")
+    )
+})
+
+test_that("solver profile converter converts to solver units once per profile", {
+    dimensions <- list(time = "h", mass = "g")
+    convert <- .interpolation_solver_converter(dimensions)
+    bw <- interpolate(c(0, 1) [d], c(70, 72) [kg])
+    solver <- convert(bw)
+    expect_identical(solver$time, c(0, 24))
+    expect_identical(solver$value, c(70000, 72000))
+    expect_identical(solver$method, "linear")
+    expect_s3_class(solver, "compphysiol_interpolation")
+    expect_identical(convert(bw), solver)
+    other <- interpolate(c(0, 1) [d], c(60, 62) [kg], method = "locf")
+    expect_identical(convert(other)$value, c(60000, 62000))
+    expect_identical(convert(other)$method, "locf")
+})
+
+test_that("internal mixed_units builder is identical to units::mixed_units", {
+    value <- c(1.5, 2, 3, -4)
+    labels <- c("ug/L", "1", "ug/L", "mg/kg/h")
+    expect_identical(.mixed_units(value, labels), units::mixed_units(value, labels))
+    named <- setNames(value, letters[1:4])
+    expect_identical(.mixed_units(named, labels), units::mixed_units(named, labels))
+})

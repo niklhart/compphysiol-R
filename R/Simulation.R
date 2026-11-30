@@ -1131,7 +1131,8 @@ print.compphysiol_simulation_result <- function(x, ...) {
     states
 }
 
-.simulation_observable_columns <- function(solver_output, time, model, odeinfo, solver_time, dimensions, parameters = model$parameters) {
+.simulation_observable_columns <- function(solver_output, time, model, odeinfo, solver_time, dimensions, parameters = model$parameters,
+                                           solver_profile = .interpolation_solver_converter(dimensions)) {
     if (length(odeinfo$obsFuncs) == 0) return(NULL)
 
     obs_params <- odeinfo$obsParams
@@ -1139,16 +1140,8 @@ print.compphysiol_simulation_result <- function(x, ...) {
     obs_params <- as.list(obs_params)
     effective_parameters <- .merge_ode_parameters(model$parameters, parameters)
     for (name in .interpolation_parameter_names(effective_parameters)) {
-        profile <- effective_parameters[[name]]
-        solver_profile <- interpolate(
-            as.numeric(.to_dimensions_value(profile$time, dimensions)),
-            as.numeric(.to_dimensions_value(profile$value, dimensions)),
-            method = profile$method
-        )
-        obs_params[[name]] <- vapply(
-            solver_time,
-            function(at) .interpolation_value(solver_profile, at),
-            numeric(1)
+        obs_params[[name]] <- .interpolation_values(
+            solver_profile(effective_parameters[[name]]), solver_time
         )
     }
     obs_names <- names(odeinfo$obsFuncs)

@@ -1160,7 +1160,7 @@ print.compphysiol_estimation_result <- function(x, ...) {
     if (length(unique_labels) == 1L) {
         return(units::set_units(numeric, unique_labels, mode = "standard"))
     }
-    units::mixed_units(numeric, ifelse(nzchar(labels), labels, "1"))
+    .mixed_units(numeric, ifelse(nzchar(labels), labels, "1"))
 }
 
 .estimation_distribution_nll <- function(observed, predicted, distribution, parameters) {
