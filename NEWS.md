@@ -3,6 +3,9 @@
 * Fixed parametrized initial values ignoring parameter overrides in lowered
   models and in batched rxode2 simulation of experiments.
 * Faster simulation of experiments with time-dependent parameters.
+* Faster simulation and estimation with parameter overrides: merging experiment
+  or runtime parameters into the model defaults no longer revalidates the whole
+  parameter list once per override.
 
 # compphysiol 0.5.6
 

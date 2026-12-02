@@ -1976,9 +1976,18 @@ print.compphysiol_ode_model <- function(x, ...) {
     if (length(overrides) > 0 && (is.null(names(overrides)) || any(names(overrides) == ""))) {
         stop("Argument 'parameters' must be named.", call. = FALSE)
     }
-    params <- defaults
-    for (nm in names(overrides)) {
-        params[nm] <- overrides[nm]
-    }
-    params
+    if (!length(overrides)) return(defaults)
+    # One subassignment on the unclassed lists instead of one validating `[<-`
+    # call per override: this merge runs on the simulation and estimation hot
+    # paths. As before, the first of repeated override names wins, and the
+    # result keeps the representation of `defaults`.
+    is_parameters <- inherits(defaults, "compphysiol_parameters")
+    if (is_parameters) .check_class(overrides, "compphysiol_parameters")
+    values <- unclass(overrides)
+    values <- values[!duplicated(names(values))]
+    params <- unclass(defaults)
+    params[names(values)] <- values
+    if (!is_parameters) return(params)
+    .check_parameter_names(names(params))
+    .new_parameters(params)
 }
