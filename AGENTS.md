@@ -9,6 +9,11 @@ Guidance for AI coding agents working on `compphysiol`, an R package for computa
 - The central user object is `CompartmentModel`, currently a list with `compartments`, `molecules`, `transports`, `reactions`, `equations`, `observables`, `parameters`, and `doses`.
 - Prefer preserving current public behavior unless the task explicitly asks for a breaking API change.
 
+## Agent Skills
+
+- Project skills live in `.agents/skills/<name>/SKILL.md`; `.claude/skills` is a symlink to that folder. Edit skills only under `.agents/skills/`.
+- `compphysiol-concept-review` (`.agents/skills/compphysiol-concept-review/SKILL.md`): read and follow it before designing or implementing a new modelling feature, domain concept, or terminology-sensitive change. If your tool does not load skills automatically, open the file directly.
+
 ## Development Workflow
 
 - Prefer small, focused changes. Keep refactors behavior-preserving where possible and cover behavior changes with tests.

@@ -8,7 +8,8 @@
 ^\.vscode$
 ^README.qmd$
 ^Makefile$
-^\.codex$
+^\.agents$
+^\.claude$
 ^doc$
 ^Meta$
 ^AGENTS\.md$

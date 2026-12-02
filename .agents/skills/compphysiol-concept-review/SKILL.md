@@ -1,6 +1,6 @@
 ---
 name: compphysiol-concept-review
-description: Use when working in the compphysiol R package and the user proposes, designs, or asks to implement a new modelling feature, domain concept, API component, model transformation, DSL behavior, ODE/export behavior, lumping/merging behavior, or terminology-sensitive change. This skill guides Codex to read the package glossary, identify real conceptual gaps, ask focused operationalization questions only when needed, and suggest glossary updates when the change introduces a new concept or changes an existing concept.
+description: Use when working in the compphysiol R package and the user proposes, designs, or asks to implement a new modelling feature, domain concept, API component, model transformation, DSL behavior, ODE/export behavior, lumping/merging behavior, or terminology-sensitive change. This skill guides the coding agent to read the package glossary, identify real conceptual gaps, ask focused operationalization questions only when needed, and suggest glossary updates when the change introduces a new concept or changes an existing concept.
 ---
 
 # compphysiol Concept Review
