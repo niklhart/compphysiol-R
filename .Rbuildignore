@@ -11,7 +11,7 @@
 ^\.codex$
 ^doc$
 ^Meta$
-^AGENTS.md$
+^AGENTS\.md$
 ^cran-comments\.md$
 ^man-roxygen$
 ^\.Rprofile$
@@ -21,3 +21,4 @@
 ^\.DS_Store$
 ^design$
 ^CRAN-SUBMISSION$
+^CLAUDE\.md$
