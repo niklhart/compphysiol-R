@@ -6,6 +6,10 @@
   Initial conditions now apply at the start rather than at the first output
   time; pass `start` to keep the previous behaviour for later first times.
   Output times and doses before the start are an error.
+* Fixed rxode2 simulation applying initial conditions at time zero instead of
+  at a positive simulation or experiment start. Explicit model time `t` and
+  time-dependent parameters are evaluated at absolute time, and negative starts
+  no longer trigger an rxode2 initialization warning.
 * Fixed parametrized initial values ignoring parameter overrides in lowered
   models and in batched rxode2 simulation of experiments.
 * Faster simulation of experiments with time-dependent parameters.
