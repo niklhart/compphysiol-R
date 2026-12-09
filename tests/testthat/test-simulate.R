@@ -1220,10 +1220,7 @@ test_that("negative dosing times require an explicit earlier start", {
             simulate(model, time = c(0, 1), engine = rxode2_engine()),
             "Dosing cannot be before the simulation start"
         )
-        # rxode2 announces once per session where it initializes negative times.
-        rxode <- suppressWarnings(
-            simulate(model, time = c(0, 1), start = -1, engine = rxode2_engine())
-        )
+        rxode <- simulate(model, time = c(0, 1), start = -1, engine = rxode2_engine())
         expect_equal(rxode$states$a_drug_A, out$states$a_drug_A, tolerance = 1e-5)
     }
 })

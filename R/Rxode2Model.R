@@ -68,6 +68,17 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
     )
 }
 
+# rxode2 initializes states at time zero whenever all record times are
+# positive (see rxode2::rxSetIni0()), regardless of the first record. Records
+# are therefore shifted so that every individual starts at zero, and model time
+# is rendered as `t + cp_t_shift` with the start as a per-individual parameter.
+.rxode2_time_shift_identifier <- "cp_t_shift"
+
+.rxode2_shift_records <- function(records, starts) {
+    records$time <- records$time - if (is.null(records$id)) starts else starts[records$id]
+    records
+}
+
 .rxode2_render_expr <- function(expr, model, dimensions, context) {
     original <- deparse1(expr)
     render <- function(x) {
@@ -77,7 +88,7 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
             nm <- as.character(x)
             if (nm %in% names(model$identifiers$parameters)) return(model$identifiers$parameters[[nm]])
             if (nm %in% names(model$identifiers$equations)) return(model$identifiers$equations[[nm]])
-            if (nm %in% c("t", "time")) return("t")
+            if (nm %in% c("t", "time")) return(paste0("(t + ", .rxode2_time_shift_identifier, ")"))
             stop("Unsupported symbol '", nm, "' in rxode2 ", context, ": ", original, call. = FALSE)
         }
         if (!is.call(x)) stop("Unsupported value in rxode2 ", context, ": ", original, call. = FALSE)
@@ -175,7 +186,8 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
         events = .compiled_ode_model_events(ode, dimensions),
         modelUsesTime = any(vapply(.simulation_dimension_values(ode, parameters), .has_time_dimension, logical(1))),
         modelHasTimeDependentProcess = .simulation_has_time_dependent_process(ode),
-        dynamicParameterMethods = .interpolation_methods(parameters)
+        dynamicParameterMethods = .interpolation_methods(parameters),
+        usesTimeShift = grepl(.rxode2_time_shift_identifier, source, fixed = TRUE)
     )
     assign("artifact", artifact, envir = model$cache)
     artifact
@@ -330,10 +342,14 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
     })
     records <- do.call(rbind, record_parts)
     rownames(records) <- NULL
+    # Each individual's solver times begin with its experiment start.
+    starts <- vapply(solver_times, `[[`, numeric(1), 1L)
+    records <- .rxode2_shift_records(records, starts)
 
     params <- as.data.frame(do.call(rbind, parameter_values), check.names = FALSE)
     names(params) <- unname(object$identifiers$parameters[names(params)])
     params <- cbind(id = seq_along(experiments), params)
+    if (isTRUE(artifact$usesTimeShift)) params[[.rxode2_time_shift_identifier]] <- starts
     args <- c(list(object = artifact$compiled, params = params, events = records,
                    returnType = "data.frame"), engine$arguments, list(...))
     solved <- as.data.frame(do.call(rxode2::rxSolve, args))
@@ -357,12 +373,16 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
     observable_tables <- vector("list", length(experiments))
     for (i in seq_along(experiments)) {
         solver_time <- solver_times[[i]]
+        # Match on the shifted times exactly as they were sent to rxode2, then
+        # restore the original times instead of adding the start back.
+        shifted_time <- solver_time - starts[[i]]
         individual_rows <- solved_rows_by_id[[as.character(i)]]
-        candidate_rows <- individual_rows[solved$time[individual_rows] %in% solver_time]
-        state_rows <- candidate_rows[match(solver_time, solved$time[candidate_rows])]
+        candidate_rows <- individual_rows[solved$time[individual_rows] %in% shifted_time]
+        state_rows <- candidate_rows[match(shifted_time, solved$time[candidate_rows])]
         state_rows_by_experiment[[i]] <- state_rows
         solver_output <- solved[state_rows, state_columns, drop = FALSE]
         names(solver_output) <- c("time", object$stateNames)
+        solver_output$time <- solver_time
         matrix_out <- as.matrix(solver_output)
         parameter_values_i <- parameter_values[[i]]
         info <- .rxode2_runtime_info(object, artifact, parameter_values_i)
@@ -389,6 +409,7 @@ to_rxode2_model.compphysiol_ode_model <- function(model, ...) {
     states <- solved[state_rows, state_columns, drop = FALSE]
     rownames(states) <- NULL
     names(states) <- c("time", object$stateNames)
+    states$time <- unlist(solver_times, use.names = FALSE)
     info <- .rxode2_runtime_info(object, artifact, parameter_values[[1]])
     states <- .simulation_attach_state_units(
         states, ode, info, dimensions, parameters = supplied[[1]]
@@ -567,18 +588,24 @@ simulate.compphysiol_rxode2_model <- function(
     records <- .rxode2_add_dynamic_records(
         records, effective, dimensions, object$identifiers$parameters
     )
+    records <- .rxode2_shift_records(records, solver_start)
     numeric_params <- parameter_values
     if (length(numeric_params)) {
         names(numeric_params) <- unname(object$identifiers$parameters[names(numeric_params)])
+    }
+    if (isTRUE(artifact$usesTimeShift)) {
+        numeric_params[[.rxode2_time_shift_identifier]] <- solver_start
     }
     args <- list(object = artifact$compiled, events = records, returnType = "data.frame")
     if (length(numeric_params)) args$params <- numeric_params
     args <- c(args, engine$arguments, list(...))
     out <- do.call(rxode2::rxSolve, args)
     out <- as.data.frame(out)
-    out <- out[out$time %in% solver_time, c("time", unname(object$identifiers$states)), drop = FALSE]
-    out <- out[match(solver_time, out$time), , drop = FALSE]
+    shifted_time <- solver_time - solver_start
+    out <- out[out$time %in% shifted_time, c("time", unname(object$identifiers$states)), drop = FALSE]
+    out <- out[match(shifted_time, out$time), , drop = FALSE]
     names(out) <- c("time", object$stateNames)
+    out$time <- solver_time
     matrix_out <- as.matrix(out)
     states <- .simulation_attach_state_units(out, ode, info, dimensions, parameters = supplied)
     states$time <- .simulation_attach_time_units(states$time, time, dimensions)

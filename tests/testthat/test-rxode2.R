@@ -69,7 +69,7 @@ test_that("rxode2 handles bolus, infusion, experiments, and cache reuse", {
             "stateUnitValues", "stateUnitScales",
             "observableUnitValues", "observableExportUnitValues", "observableUnitScales",
             "events", "modelUsesTime", "modelHasTimeDependentProcess",
-            "dynamicParameterMethods"
+            "dynamicParameterMethods", "usesTimeShift"
         )
     )
     expect_equal(second, first)
@@ -223,4 +223,106 @@ test_that("batched rxode2 experiments use per-experiment parameters in initials"
     expect_equal(C0(simulate(model_default_r, experiment = dynamic, engine = engine)), c(10, 30))
     expect_equal(C0(simulate(to_rxode2_model(model_default_r), experiment = scalar, engine = engine)), c(10, 30))
     expect_equal(C0(simulate(to_compiled_ode_model(model_default_r), experiment = scalar)), c(10, 30))
+})
+
+rxode2_start_values <- function(sim) as.numeric(as_observables_long(sim)$value)
+
+rxode2_start_decay_model <- function() {
+    compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 10, type = "amount") |>
+        add_transport(from = "A", to = "", const = "k") |>
+        add_parameter(k = 0.5) |>
+        add_observable(amount = a[drug, A])
+}
+
+test_that("rxode2 applies initial conditions at a positive simulation start", {
+    skip_if_not_installed("rxode2")
+    skip_on_cran()
+    model <- rxode2_start_decay_model()
+    engine <- rxode2_engine()
+    expected <- 10 * exp(-0.5 * c(0, 1))
+
+    single <- experiment(start = 1, dosing = dosing(),
+                         observations = observation_schedule(c(1, 2), "amount"))
+    expect_equal(rxode2_start_values(simulate(model, experiment = single, engine = engine)),
+                 expected, tolerance = 1e-5)
+    direct <- simulate(model, time = c(1, 2), start = 1, engine = engine)
+    expect_equal(direct$states$a_drug_A, expected, tolerance = 1e-5)
+    expect_equal(direct$states$time, c(1, 2))
+
+    # Batched collections with a different start per individual.
+    later <- experiment(start = 3, dosing = dosing(time = 4, amount = 5, cmt = "A", molec = "drug"),
+                        observations = observation_schedule(c(3, 4, 5), "amount"))
+    designs <- c(first = single, second = later)
+    batched <- simulate(model, experiment = designs, engine = engine)
+    reference <- simulate(model, experiment = designs)
+    expect_equal(rxode2_start_values(batched), rxode2_start_values(reference), tolerance = 1e-5)
+    expect_equal(as_observables_long(batched)$time, as_observables_long(reference)$time)
+    expect_equal(batched$states$time, reference$states$time)
+
+    # Prepared route used by estimation.
+    rx <- to_rxode2_model(model)
+    invisible(simulate(rx, experiment = designs))
+    prepared <- compphysiol:::.simulation_prepare_compiled_experiments(rx, designs)
+    via_prepared <- compphysiol:::.simulate_prepared_compiled_experiments(
+        rx, designs, prepared = prepared, engine = engine
+    )
+    expect_equal(rxode2_start_values(via_prepared), rxode2_start_values(reference), tolerance = 1e-5)
+})
+
+test_that("rxode2 keeps explicit model time absolute after a positive start", {
+    skip_if_not_installed("rxode2")
+    skip_on_cran()
+    # A linear volume: an exponential one would hide a missing time correction.
+    model <- compartment_model() |>
+        add_compartment(name = "cell", volume = "V") |>
+        add_molecule(name = "x", cmt = "cell", initial = 5) |>
+        add_transport(from = "cell", to = "", const = "k") |>
+        add_observable(conc = c[x, cell]) |>
+        add_equation(V = V0 + mu * t) |>
+        add_parameter(V0 = 2, mu = 0.5, k = 0.5)
+    engine <- rxode2_engine()
+    vol <- function(t) 2 + 0.5 * t
+    expected <- 5 * vol(2) * exp(-0.5 * c(0, 2)) / vol(c(2, 4))
+
+    direct <- simulate(model, time = c(2, 4), start = 2, engine = engine)
+    expect_equal(rxode2_start_values(direct), expected, tolerance = 1e-5)
+
+    designs <- c(
+        a = experiment(start = 2, dosing = dosing(),
+                       observations = observation_schedule(c(2, 4), "conc")),
+        b = experiment(start = 1, dosing = dosing(),
+                       observations = observation_schedule(c(1, 3), "conc"))
+    )
+    expect_equal(
+        rxode2_start_values(simulate(model, experiment = designs, engine = engine)),
+        rxode2_start_values(simulate(model, experiment = designs)),
+        tolerance = 1e-5
+    )
+})
+
+test_that("rxode2 evaluates interpolated parameters at absolute time after a positive start", {
+    skip_if_not_installed("rxode2")
+    skip_on_cran()
+    model <- compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 10, type = "amount") |>
+        add_transport(from = "A", to = "", const = "k") |>
+        add_parameter(k = interpolate(c(1, 2, 3), c(0.5, 1, 0.2)))
+    expected <- simulate(model, time = c(1, 1.5, 2, 3), start = 1)
+    rxode <- simulate(model, time = c(1, 1.5, 2, 3), start = 1, engine = rxode2_engine())
+    expect_equal(rxode$states$a_drug_A, expected$states$a_drug_A, tolerance = 1e-5)
+})
+
+test_that("rxode2 handles negative starts without initialization warnings", {
+    skip_if_not_installed("rxode2")
+    skip_on_cran()
+    model <- rxode2_start_decay_model() |>
+        add_dosing(time = -1, amount = 100, cmt = "A", molec = "drug")
+    expect_no_warning(
+        rxode <- simulate(model, time = c(0, 1), start = -2, engine = rxode2_engine())
+    )
+    expected <- 10 * exp(-0.5 * c(2, 3)) + 100 * exp(-0.5 * c(1, 2))
+    expect_equal(rxode$states$a_drug_A, expected, tolerance = 1e-5)
 })
