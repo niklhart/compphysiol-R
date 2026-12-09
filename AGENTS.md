@@ -26,6 +26,16 @@ Guidance for AI coding agents working on `compphysiol`, an R package for computa
 - The repo uses `renv`; avoid changing `renv.lock` unless dependency changes are intentional.
 - Never work on the `main` branch. If asked to do a change and the current branch is `main`, abort and notify about that a branch change was forgotten.
 
+## Issues, Commits And Pull Requests
+
+- Open threads (bugs, performance problems, deferred decisions) are tracked as GitHub issues, not in files in the repository. The repository is public: issues contain synthetic reproducible examples only, never names, unpublished models, or data of people reporting problems, nor local paths.
+- Feature branches start from `development`; `development` is merged into `main` for releases.
+- Link work to issues with keywords in commit messages:
+  - `Fixes #N` in the commit that resolves issue N. GitHub closes the issue only when the commit reaches the default branch `main`, so an issue stays open until the release that contains the fix. Do not close it manually.
+  - `Refs #N` for commits that contribute to an issue without resolving it.
+- A pull request description lists the issues it fixes or refers to, using the same keywords, and carries checklists for follow-ups that must be settled before merging.
+- File a new issue only after the user agreed to its content; show the title and labels first.
+
 ## S3 Construction And Validity
 
 - Use `.new_<class>()` for cheap internal construction and `<class>()` for the user-facing helper that normalizes input, checks it, and returns a valid object.
@@ -53,6 +63,24 @@ Guidance for AI coding agents working on `compphysiol`, an R package for computa
 - Use `testthat` edition 3 expectations. Add regression tests near the behavior being changed.
 - Snapshot tests exist under `tests/testthat/_snaps/`; update snapshots only when output changes are intentional.
 - Some tests are intentionally skipped for known modelling limitations or future work. Do not unskip or rewrite them unless the task targets that area.
+
+## Performance And The Hot Path
+
+The hot path is the repeated execution of compiled models, as in every objective evaluation during estimation:
+
+- `simulate()` on compiled deSolve models, including the prepared-experiment route used by estimation;
+- batched rxode2 simulation: `.simulate_rxode2_experiments()` and the record builders it uses;
+- per-call preparation: parameter merging and overrides, event and observation-plan construction, and unit conversion at the solver boundary;
+- post-processing: attaching state units, computing observables, and binding results.
+
+Not hot path: model construction, wiring, ODE export, compilation, the single unprepared objective evaluation before estimation, and non-batched `rxSolve` (direct `simulate(time = )` and single-experiment simulation with rxode2).
+
+A change that touches the hot path is benchmarked in addition to being unit tested:
+
+- Run `inst/benchmarks/hot-path.R` for the base branch (normally `development`, checked out in a separate worktree) and for the working branch, in separate R processes.
+- Report the results in the chat: timings with the head/base ratio, and every function whose number of calls per objective evaluation changed, with an explanation for each change.
+- Store the full report in the untracked directory `benchmark-results/` at the repository root, one file per run named `<date>_<branch>-<sha>_vs_<base>-<sha>.md`.
+- There is no fixed threshold. Flag slowdowns and unexplained call-count changes and let the user decide.
 
 ## Domain And API Invariants
 
