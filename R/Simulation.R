@@ -165,7 +165,9 @@ rxode2_engine <- function(...) {
 #'   with `FALSE`. A non-negative numeric scalar enables adaptive partitioning:
 #'   reactions with propensities below this threshold are stochastic.
 #' @param include_event_times Include stochastic event times in stochastic
-#'   simulation output in addition to the requested `time` points.
+#'   simulation output in addition to the requested `time` points. All events
+#'   after `start` are reported, including those before the first requested
+#'   time.
 #' @param experiment A `compphysiol_experiments` collection, as an alternative
 #'   to `time`, `unit`, and `parameters`. Currently supported for the ODE route
 #'   and ODE, compiled deSolve, and rxode2 model inputs. Known parameters override model

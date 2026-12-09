@@ -1282,6 +1282,14 @@ test_that("analytical and stochastic routes apply initial conditions at the star
     ssa <- simulate(model, time = time, simulation_type = "ssa", seed = 1)
     expect_equal(ssa$states$time, time)
 
+    # Event times are diagnostics of the realised trajectory: events between
+    # the start and the first output time are reported as well.
+    events <- simulate(model, time = c(5, 10), simulation_type = "ssa", seed = 1,
+                       include_event_times = TRUE)
+    expect_true(any(events$states$time < 5))
+    expect_true(all(events$states$time > 0))
+    expect_true(all(c(5, 10) %in% events$states$time))
+
     shifted <- simulate(model, time = time, start = 1, simulation_type = "analytical")
     expect_equal(shifted$states[-1], simulate(model, time = c(0, 1))$states[-1], tolerance = 1e-6)
 })

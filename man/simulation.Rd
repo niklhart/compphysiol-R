@@ -143,7 +143,9 @@ with \code{FALSE}. A non-negative numeric scalar enables adaptive partitioning:
 reactions with propensities below this threshold are stochastic.}
 
 \item{include_event_times}{Include stochastic event times in stochastic
-simulation output in addition to the requested \code{time} points.}
+simulation output in addition to the requested \code{time} points. All events
+after \code{start} are reported, including those before the first requested
+time.}
 
 \item{max_events}{Maximum number of stochastic reaction events allowed per
 realization. The default \code{Inf} imposes no limit.}
