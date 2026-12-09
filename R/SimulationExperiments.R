@@ -131,10 +131,13 @@
         attr(model, "observation_schedule") <- e$observations
         attr(model, "prepared_observation_plan") <- shared_observation_plan
         time <- shared_time %||% .simulation_experiment_time(e)
+        start <- .simulation_experiment_start(e)
         if (is.null(engine)) {
-            simulate(model, time = time, parameters = e$parameters, dimensions = dimensions, ...)
+            simulate(model, time = time, start = start, parameters = e$parameters,
+                     dimensions = dimensions, ...)
         } else {
-            simulate(model, time = time, parameters = e$parameters, dimensions = dimensions, engine = engine, ...)
+            simulate(model, time = time, start = start, parameters = e$parameters,
+                     dimensions = dimensions, engine = engine, ...)
         }
     })
     names(out) <- names(experiments)
@@ -248,14 +251,18 @@
     out
 }
 
-.simulation_experiment_time <- function(experiment) {
+.simulation_experiment_start <- function(experiment) {
     start <- .experiment_effective_start(experiment$start)
     if (inherits(experiment$observations$time, "units")) {
         start <- units::set_units(
             start, units::deparse_unit(experiment$observations$time), mode = "standard"
         )
     }
-    sort(unique(c(start, experiment$observations$time)))
+    start
+}
+
+.simulation_experiment_time <- function(experiment) {
+    sort(unique(c(.simulation_experiment_start(experiment), experiment$observations$time)))
 }
 
 .simulation_prepare_compiled_experiments <- function(object, experiments) {
@@ -355,6 +362,7 @@
         simulate(
             model,
             time = prepared$times[[i]],
+            start = .simulation_experiment_start(elements[[i]]),
             parameters = elements[[i]]$parameters,
             dimensions = prepared$dimensions,
             engine = engine,

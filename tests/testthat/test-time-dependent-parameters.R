@@ -111,7 +111,13 @@ test_that("time-dependent parameters cannot be evaluated before their schedule",
         "parameter 'k' at the simulation start",
         fixed = TRUE
     )
-    expect_silent(simulate(model, time = 1:3))
+    # The default start is zero, even when the first output time is later.
+    expect_error(
+        simulate(model, time = 1:3),
+        "parameter 'k' at the simulation start",
+        fixed = TRUE
+    )
+    expect_silent(simulate(model, time = 1:3, start = 1))
 })
 
 test_that("time-dependent parameters retain time and value units", {

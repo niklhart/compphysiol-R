@@ -497,11 +497,13 @@ print.compphysiol_rxode2_model <- function(x, ...) {
 simulate.compphysiol_rxode2_model <- function(
     object, nsim = NULL, seed = NULL, time = numeric(0), unit = NULL,
     parameters = list(), dimensions = NULL, engine = rxode2_engine(), ...,
-    experiment = NULL
+    start = NULL, experiment = NULL
 ) {
     if (!inherits(engine, "compphysiol_rxode2_engine")) stop("An rxode2 model requires rxode2_engine().", call. = FALSE)
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         return(.simulate_experiments(object, experiment, dimensions = dimensions, engine = engine, ...))
     }
     ode <- object$ode_model
@@ -509,8 +511,10 @@ simulate.compphysiol_rxode2_model <- function(
     attr(ode, "experiment_dosing") <- attr(object, "experiment_dosing")
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
     supplied <- .simulation_parameters_object(parameters)
     supplied_profiles <- vapply(unclass(supplied), .is_interpolation, logical(1))
     runtime_supplied <- .new_parameters(unclass(supplied)[!supplied_profiles])
@@ -519,7 +523,7 @@ simulate.compphysiol_rxode2_model <- function(
     cached <- if (exists("artifact", envir = object$cache, inherits = FALSE)) get("artifact", object$cache) else NULL
     if (is.null(cached)) {
         merged <- .merge_ode_parameters(ode$parameters, supplied)
-        .validate_interpolation_start(merged, time[[1]])
+        .validate_interpolation_start(merged, start)
         .simulation_check_free_parameters_available(ode, merged)
         .simulation_check_time_mode(ode, time, parameters = merged)
         dimensions <- .simulation_dimensions(ode, time, dimensions, parameters = merged)
@@ -533,7 +537,7 @@ simulate.compphysiol_rxode2_model <- function(
         dimensions <- cached$dimensions
         artifact <- cached
         merged <- supplied
-        .validate_interpolation_start(merged, time[[1]])
+        .validate_interpolation_start(merged, start)
     }
     parameter_values <- .rxode2_runtime_parameter_values(artifact, runtime_supplied, dimensions)
     info <- .rxode2_runtime_info(object, artifact, parameter_values)
@@ -544,13 +548,19 @@ simulate.compphysiol_rxode2_model <- function(
         )
     }
     solver_time <- .simulation_numeric_time(time, dimensions)
+    solver_start <- .simulation_numeric_time(start, dimensions)
     event_data <- info$events$data
-    event_data <- event_data[event_data$time >= min(solver_time) & event_data$time <= max(solver_time), , drop = FALSE]
-    records <- data.frame(time = solver_time)
+    .simulation_check_events_after_start(event_data$time, solver_start)
+    # Events after the last output time cannot affect the output.
+    event_data <- event_data[event_data$time <= max(solver_time), , drop = FALSE]
+    # rxode2 integrates from its first record; an observation record at the
+    # start makes initial conditions apply there. It is dropped from the output.
+    record_time <- if (solver_start < solver_time[[1]]) c(solver_start, solver_time) else solver_time
+    records <- data.frame(time = record_time)
     if (nrow(event_data)) {
         dose <- data.frame(time = event_data$time, evid = 1L,
                            cmt = unname(object$identifiers$states[event_data$var]), amt = event_data$value)
-        records <- rbind(dose, data.frame(time = solver_time, evid = 0L, cmt = NA_character_, amt = NA_real_))
+        records <- rbind(dose, data.frame(time = record_time, evid = 0L, cmt = NA_character_, amt = NA_real_))
         records <- records[order(records$time, -records$evid), , drop = FALSE]
     }
     effective <- .merge_ode_parameters(ode$parameters, supplied)
