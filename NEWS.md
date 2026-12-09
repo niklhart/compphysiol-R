@@ -10,6 +10,12 @@
   at a positive simulation or experiment start. Explicit model time `t` and
   time-dependent parameters are evaluated at absolute time, and negative starts
   no longer trigger an rxode2 initialization warning.
+* Fixed simulation of experiment collections whose observables have different
+  units across experiments; values are combined into mixed units regardless of
+  experiment order.
+* Faster simulation of large experiment collections: per-experiment result
+  tables are combined column by column, so the cost grows linearly instead of
+  quadratically with the number of experiments.
 * Fixed parametrized initial values ignoring parameter overrides in lowered
   models and in batched rxode2 simulation of experiments.
 * Faster simulation of experiments with time-dependent parameters.

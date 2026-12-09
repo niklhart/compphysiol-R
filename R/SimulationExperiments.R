@@ -230,6 +230,14 @@
     )
 }
 
+# Bind per-experiment tables column by column. Row-wise `rbind()` assigns each
+# table into preallocated columns, which copies `units` and `mixed_units`
+# columns once per table and costs O(N^2) in the number of experiments.
+# Semantics follow `rbind.data.frame()`: columns are matched by name in the
+# order of the first nonempty table, zero-row tables do not influence column
+# types, compatible units are converted to the first table's unit, and a factor
+# in the first table extends its levels. Value columns whose units cannot be
+# combined into one unit become `mixed_units`.
 .simulation_bind_experiment_tables <- function(tables, identifiers, what) {
     if (any(vapply(tables, function(x) "experiment" %in% names(x), logical(1)))) {
         stop(
@@ -238,18 +246,54 @@
             call. = FALSE
         )
     }
-    for (i in seq_along(tables)) {
-        tables[[i]]$experiment <- factor(
-            rep(identifiers[[i]], nrow(tables[[i]])), levels = identifiers
-        )
-        tables[[i]] <- tables[[i]][
-            c("experiment", setdiff(names(tables[[i]]), "experiment"))
-        ]
+    rows <- vapply(tables, nrow, integer(1))
+    used <- if (any(rows > 0L)) which(rows > 0L) else 1L
+    columns <- names(tables[[used[[1]]]])
+    for (i in used[-1]) {
+        if (length(tables[[i]]) != length(columns) || !setequal(names(tables[[i]]), columns)) {
+            stop("Experiment tables in ", what, " must have the same columns.", call. = FALSE)
+        }
     }
-    out <- do.call(rbind, lapply(tables, as.data.frame))
-    rownames(out) <- NULL
+    out <- lapply(columns, function(column) {
+        .simulation_bind_columns(lapply(tables[used], .subset2, column))
+    })
+    names(out) <- columns
+    experiment <- factor(rep(identifiers, rows), levels = identifiers)
+    out <- c(list(experiment = experiment), out)
+    attr(out, "row.names") <- seq_len(sum(rows))
+    class(out) <- "data.frame"
     out
 }
+
+.simulation_bind_columns <- function(parts) {
+    first <- parts[[1]]
+    if (length(parts) == 1L) return(first)
+    if (is.factor(first)) {
+        values <- unlist(lapply(parts, as.character), use.names = FALSE)
+        levels <- unique(unlist(lapply(parts, function(x) {
+            if (is.factor(x)) levels(x) else unique(as.character(x))
+        }), use.names = FALSE))
+        return(factor(values, levels = levels))
+    }
+    if (is.character(first)) {
+        return(unlist(lapply(parts, as.character), use.names = FALSE))
+    }
+    is_mixed <- vapply(parts, inherits, logical(1), "mixed_units")
+    is_units <- vapply(parts, inherits, logical(1), "units")
+    if (all(is_units)) {
+        unit_labels <- unique(vapply(parts, units::deparse_unit, character(1)))
+        convertible <- all(vapply(unit_labels[-1], function(unit) {
+            units::ud_are_convertible(unit, unit_labels[[1]])
+        }, logical(1)))
+        # c() converts compatible units to the first part's unit.
+        if (convertible) return(do.call(c, unname(parts)))
+    }
+    if (all(is_mixed | is_units)) {
+        parts[is_units] <- lapply(parts[is_units], units::mixed_units)
+    }
+    do.call(c, unname(parts))
+}
+
 
 .simulation_experiment_start <- function(experiment) {
     start <- .experiment_effective_start(experiment$start)
