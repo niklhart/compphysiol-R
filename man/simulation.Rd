@@ -26,6 +26,7 @@
   include_event_times = FALSE,
   max_events = Inf,
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -39,6 +40,7 @@
   dimensions = NULL,
   engine = rxode2_engine(),
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -52,6 +54,7 @@
   dimensions = NULL,
   engine = deSolve_engine(),
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -65,6 +68,7 @@
   dimensions = NULL,
   engine = deSolve_engine(compiled = TRUE),
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -77,6 +81,7 @@
   parameters = list(),
   dimensions = NULL,
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -93,6 +98,7 @@
   include_event_times = FALSE,
   max_events = Inf,
   ...,
+  start = NULL,
   experiment = NULL
 )
 
@@ -107,10 +113,12 @@ Ignored by deterministic simulation routes.}
 
 \item{seed}{Optional random seed for stochastic simulation routes.}
 
-\item{time}{Simulation time points. Units can be supplied with the unit
-shorthand, e.g. \code{seq(0, 24) [h]}.}
+\item{time}{Simulation output time points. Units can be supplied with the
+unit shorthand, e.g. \code{seq(0, 24) [h]}. Output times cannot precede
+\code{start}.}
 
-\item{unit}{Optional time unit used when \code{time} is numeric without units.}
+\item{unit}{Optional time unit used when \code{time} (and \code{start}) are numeric
+without units.}
 
 \item{parameters}{Runtime parameter values, as a named list or
 \link[=parameters]{compphysiol_parameters} object, overriding model defaults.
@@ -143,6 +151,15 @@ realization. The default \code{Inf} imposes no limit.}
 \item{...}{For ODE simulation, supply solver options through
 \code{\link[=deSolve_engine]{deSolve_engine()}} or \code{\link[=rxode2_engine]{rxode2_engine()}} instead. For hybrid simulation, additional arguments
 are passed to \code{\link[deSolve:ode]{deSolve::ode()}}.}
+
+\item{start}{Simulation start, a finite numeric scalar, optionally with
+units. Model initial conditions apply at this time and integration starts
+here, so doses before the first output time take effect. Supports unit
+shorthand such as \code{-1 [h]}. The default \code{NULL} means zero in the unit
+mode of \code{time}, as for \code{\link[=experiment]{experiment()}}. It does not mean the first output
+time. Output times and doses cannot precede the start; negative times
+require an explicit earlier start. Not used with \code{experiment}, which
+carries its own start.}
 
 \item{experiment}{A \code{compphysiol_experiments} collection, as an alternative
 to \code{time}, \code{unit}, and \code{parameters}. Currently supported for the ODE route
@@ -181,9 +198,11 @@ Simulation is either unit-free or unit-aware with respect to time. If the
 model uses a time dimension, \code{time} must carry units through the unit
 shorthand or the \code{unit} argument. Conversely, unit-aware simulation times
 require a model with a time dimension.
-Model initial conditions apply at the first supplied simulation time. This
-time is used when a concentration initial must be converted to an amount
-state using a time-dependent compartment volume.
+Model initial conditions apply at the simulation start, which defaults to
+zero and can precede the first requested output time. Integration runs from
+the start, and doses between the start and the first output time take
+effect. The start is also used when a concentration initial must be
+converted to an amount state using a time-dependent compartment volume.
 
 In unit-aware simulations, \code{dimensions} defines the solver-facing numerical
 scale used when unit-bearing model quantities are converted to plain numbers
@@ -226,6 +245,8 @@ dosing can only target existing amount states, including any infusion depots.
 \section{Output times and events}{
 
 Direct \code{time} input requests every observable at every supplied time.
+States and observables are reported only at these times, even when
+integration starts earlier at \code{start}.
 An experiment instead evaluates its scheduled observable-time pairs,
 preserving observation order and duplicate rows. Its state table includes
 the initial time and sorted unique observation times. States and observables

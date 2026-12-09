@@ -312,7 +312,7 @@ stochastic model conversions currently reject them explicitly.
 A compartment with a time-dependent volume is represented with amount states,
 so dilution or concentration caused by volume change is obtained as `amount / V(t)`
 without adding an artificial amount-change term. Initial conditions are defined
-at the first simulation time. A concentration initial in such a compartment is
+at the simulation start. A concentration initial in such a compartment is
 therefore converted to an amount using the volume at that time.
 
 Implementation anchor: equations are represented by `compphysiol_equations`
@@ -1139,7 +1139,13 @@ When observables are defined, their predictions are included in an
 observation data object
 with `time`, `observable`, and `value` columns (plus `rep` for stochastic
 replicates); otherwise the observables component is `NULL`. Direct time input
-requests all observables at each time. An explicit experiment requests only its
+requests all observables at each time. Like an experiment, direct simulation
+has a start, at which model initial values apply and integration begins. It
+defaults to zero in the unit mode of the requested times, not to the first
+requested time, so doses between the start and the first output time take
+effect. Output times and doses cannot precede the start; an explicit earlier
+`start` is needed for negative times. States and observables are reported only
+at the requested times. An explicit experiment requests only its
 scheduled pairs, preserving order and duplicate observation rows. ODE state
 trajectories remain rectangular; experiment state output includes the initial
 time and the sorted unique observation times.

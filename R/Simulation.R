@@ -116,9 +116,11 @@ rxode2_engine <- function(...) {
 #' model uses a time dimension, `time` must carry units through the unit
 #' shorthand or the `unit` argument. Conversely, unit-aware simulation times
 #' require a model with a time dimension.
-#' Model initial conditions apply at the first supplied simulation time. This
-#' time is used when a concentration initial must be converted to an amount
-#' state using a time-dependent compartment volume.
+#' Model initial conditions apply at the simulation start, which defaults to
+#' zero and can precede the first requested output time. Integration runs from
+#' the start, and doses between the start and the first output time take
+#' effect. The start is also used when a concentration initial must be
+#' converted to an amount state using a time-dependent compartment volume.
 #'
 #' In unit-aware simulations, `dimensions` defines the solver-facing numerical
 #' scale used when unit-bearing model quantities are converted to plain numbers
@@ -132,9 +134,19 @@ rxode2_engine <- function(...) {
 #' @param nsim Number of stochastic realizations for SSA or hybrid simulation.
 #'   Ignored by deterministic simulation routes.
 #' @param seed Optional random seed for stochastic simulation routes.
-#' @param time Simulation time points. Units can be supplied with the unit
-#'   shorthand, e.g. `seq(0, 24) [h]`.
-#' @param unit Optional time unit used when `time` is numeric without units.
+#' @param time Simulation output time points. Units can be supplied with the
+#'   unit shorthand, e.g. `seq(0, 24) [h]`. Output times cannot precede
+#'   `start`.
+#' @param unit Optional time unit used when `time` (and `start`) are numeric
+#'   without units.
+#' @param start Simulation start, a finite numeric scalar, optionally with
+#'   units. Model initial conditions apply at this time and integration starts
+#'   here, so doses before the first output time take effect. Supports unit
+#'   shorthand such as `-1 [h]`. The default `NULL` means zero in the unit
+#'   mode of `time`, as for [experiment()]. It does not mean the first output
+#'   time. Output times and doses cannot precede the start; negative times
+#'   require an explicit earlier start. Not used with `experiment`, which
+#'   carries its own start.
 #' @param parameters Runtime parameter values, as a named list or
 #'   [compphysiol_parameters][parameters()] object, overriding model defaults.
 #'   List entries support unit shorthand such as `list(k = 0.2 [1/h])`.
@@ -206,6 +218,8 @@ rxode2_engine <- function(...) {
 #'
 #' @section Output times and events:
 #' Direct `time` input requests every observable at every supplied time.
+#' States and observables are reported only at these times, even when
+#' integration starts earlier at `start`.
 #' An experiment instead evaluates its scheduled observable-time pairs,
 #' preserving observation order and duplicate rows. Its state table includes
 #' the initial time and sorted unique observation times. States and observables
@@ -260,15 +274,16 @@ simulate.compphysiol_compartment_model <- function(
     include_event_times = FALSE,
     max_events = Inf,
     ...,
+    start = NULL,
     experiment = NULL
 ) {
     if (!inherits(engine, "compphysiol_simulation_engine")) {
         stop("engine must be a compphysiol simulation engine.", call. = FALSE)
     }
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) {
-            stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
-        }
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         if (match.arg(simulation_type) != "ode") {
             stop("Experiment simulation currently supports ODE models only.", call. = FALSE)
         }
@@ -283,8 +298,10 @@ simulate.compphysiol_compartment_model <- function(
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
     partition <- .process_nse_arg(substitute(partition), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
 
     sim_parameters <- .simulation_parameters_object(parameters)
     if (simulation_type %in% c("ssa", "hybrid")) {
@@ -295,6 +312,7 @@ simulate.compphysiol_compartment_model <- function(
             nsim = nsim,
             seed = seed,
             time = time,
+            start = start,
             parameters = list(),
             dimensions = dimensions,
             simulation_type = simulation_type,
@@ -307,15 +325,15 @@ simulate.compphysiol_compartment_model <- function(
 
     export_model <- .simulation_model_with_parameters(object, sim_parameters)
     export_model <- export_model |> wire() |> make_depot()
-    .validate_interpolation_start(export_model$parameters, time[[1]])
+    .validate_interpolation_start(export_model$parameters, start)
     export_model <- .simulation_resolve_time_dependent_volume_initials(
         export_model,
-        time = time[[1]]
+        time = start
     )
     if (identical(simulation_type, "analytical")) {
         analytical_model <- to_analytical_model(export_model)
         .simulation_check_free_parameters_available(analytical_model, export_model$parameters)
-        export_model <- .check_unit_consistency(export_model, time = time[[1]])
+        export_model <- .check_unit_consistency(export_model, time = start)
         .simulation_check_time_mode(export_model, time)
 
         dimensions <- .simulation_dimensions(export_model, time, dimensions)
@@ -324,6 +342,7 @@ simulate.compphysiol_compartment_model <- function(
             nsim = nsim,
             seed = seed,
             time = time,
+            start = start,
             parameters = list(),
             dimensions = dimensions,
             ...
@@ -333,13 +352,14 @@ simulate.compphysiol_compartment_model <- function(
     ode_model <- to_ode_model(export_model)
     attr(ode_model, "observation_schedule") <- attr(object, "observation_schedule")
     .simulation_check_free_parameters_available(ode_model, export_model$parameters)
-    export_model <- .check_unit_consistency(export_model, time = time[[1]])
+    export_model <- .check_unit_consistency(export_model, time = start)
     .simulation_check_time_mode(export_model, time)
 
     dimensions <- .simulation_dimensions(export_model, time, dimensions)
     if (inherits(engine, "compphysiol_rxode2_engine")) {
         return(simulate(
-            to_rxode2_model(ode_model), time = time, parameters = export_model$parameters,
+            to_rxode2_model(ode_model), time = time, start = start,
+            parameters = export_model$parameters,
             dimensions = dimensions, engine = engine, ...
         ))
     }
@@ -352,6 +372,7 @@ simulate.compphysiol_compartment_model <- function(
         ode_model,
         odeinfo = odeinfo,
         time = time,
+        start = start,
         dimensions = dimensions,
         parameters = export_model$parameters,
         engine = engine,
@@ -420,18 +441,20 @@ simulate.compphysiol_ode_model <- function(
     dimensions = NULL,
     engine = deSolve_engine(),
     ...,
+    start = NULL,
     experiment = NULL
 ) {
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) {
-            stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
-        }
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         return(.simulate_experiments(object, experiment, dimensions = dimensions, engine = engine, ...))
     }
 
     # Resolve unit shorthand here; the rxode2 branch and the backend receive values.
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
 
     if (inherits(engine, "compphysiol_rxode2_engine")) {
         supplied <- .simulation_parameters_object(parameters)
@@ -449,7 +472,7 @@ simulate.compphysiol_ode_model <- function(
             object$freeParams <- setdiff(object$freeParams, profile_names)
             supplied <- .new_parameters()
         }
-        return(simulate(to_rxode2_model(object), time = time, unit = unit,
+        return(simulate(to_rxode2_model(object), time = time, unit = unit, start = start,
                         parameters = supplied, dimensions = dimensions, engine = engine, ...))
     }
     if (!inherits(engine, "compphysiol_desolve_engine")) {
@@ -460,6 +483,7 @@ simulate.compphysiol_ode_model <- function(
         object,
         time = substitute(time),
         unit = unit,
+        start = start,
         parameters = parameters,
         dimensions = dimensions,
         envir = parent.frame(),
@@ -482,15 +506,16 @@ simulate.compphysiol_desolve_compiled_model <- function(
     dimensions = NULL,
     engine = deSolve_engine(compiled = TRUE),
     ...,
+    start = NULL,
     experiment = NULL
 ) {
     if (!inherits(engine, "compphysiol_desolve_engine")) {
         stop("A compiled deSolve model requires deSolve_engine().", call. = FALSE)
     }
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) {
-            stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
-        }
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         return(.simulate_experiments(
             object, experiment, dimensions = dimensions, engine = engine, ...
         ))
@@ -506,8 +531,10 @@ simulate.compphysiol_desolve_compiled_model <- function(
 
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
 
     sim_parameters <- .simulation_parameters_object(parameters)
     .compiled_ode_model_check_parameter_names(
@@ -518,7 +545,7 @@ simulate.compphysiol_desolve_compiled_model <- function(
 
     if (is.null(artifact)) {
         merged_parameters <- .merge_ode_parameters(ode_model$parameters, sim_parameters)
-        .validate_interpolation_start(merged_parameters, time[[1]])
+        .validate_interpolation_start(merged_parameters, start)
         .simulation_check_free_parameters_available(ode_model, merged_parameters)
         .simulation_check_time_mode(ode_model, time, parameters = merged_parameters)
         dimensions <- .compiled_ode_model_dimensions(
@@ -555,13 +582,14 @@ simulate.compphysiol_desolve_compiled_model <- function(
             validate = FALSE
         )
         output_parameters <- sim_parameters
-        .validate_interpolation_start(output_parameters, time[[1]])
+        .validate_interpolation_start(output_parameters, start)
     }
 
     .simulation_solve_ode_model(
         ode_model,
         odeinfo = odeinfo,
         time = time,
+        start = start,
         dimensions = dimensions,
         parameters = output_parameters,
         engine = engine,
@@ -580,19 +608,22 @@ simulate.compphysiol_analytical_model <- function(
     parameters = list(),
     dimensions = NULL,
     ...,
+    start = NULL,
     experiment = NULL
 ) {
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) {
-            stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
-        }
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         stop("Experiment simulation currently supports ODE models only.", call. = FALSE)
     }
 
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
 
     sim_parameters <- .simulation_parameters_object(parameters)
     merged_parameters <- .merge_ode_parameters(object$parameters, sim_parameters)
@@ -606,7 +637,7 @@ simulate.compphysiol_analytical_model <- function(
         A = system$A,
         b = system$b,
         y0 = system$y0,
-        time = solver_time - solver_time[[1]]
+        time = solver_time - .simulation_numeric_time(start, dimensions)
     )
     solver_output <- cbind(time = solver_time, state_matrix)
     colnames(solver_output) <- c("time", object$states$output_name)
@@ -651,12 +682,13 @@ simulate.compphysiol_stochastic_model <- function(
     include_event_times = FALSE,
     max_events = Inf,
     ...,
+    start = NULL,
     experiment = NULL
 ) {
     if (!is.null(experiment)) {
-        if (!missing(time) || !missing(unit) || !missing(parameters)) {
-            stop("experiment cannot be combined with time, unit, or parameters.", call. = FALSE)
-        }
+        .simulation_check_experiment_exclusive(
+            !missing(time) || !missing(unit) || !missing(parameters) || !missing(start)
+        )
         stop("Experiment simulation currently supports ODE models only.", call. = FALSE)
     }
 
@@ -664,8 +696,10 @@ simulate.compphysiol_stochastic_model <- function(
     parameters <- .process_nse_arg(substitute(parameters), envir = parent.frame())
     time <- .process_nse_arg(substitute(time), envir = parent.frame())
     partition <- .process_nse_arg(substitute(partition), envir = parent.frame())
+    start <- .process_nse_arg(substitute(start), envir = parent.frame())
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
     nsim <- .stochastic_simulation_nsim(nsim)
     include_event_times <- .simulation_include_event_times(include_event_times)
     max_events <- .stochastic_simulation_max_events(max_events)
@@ -678,6 +712,11 @@ simulate.compphysiol_stochastic_model <- function(
     y0_storage_mode <- if (identical(simulation_type, "hybrid")) "double" else "integer"
     y0 <- .stochastic_model_initial_counts(object, merged_parameters, storage_mode = y0_storage_mode)
     solver_time <- .simulation_numeric_time(time, dimensions)
+    # The stochastic simulators start at their first time point; integrate from
+    # the simulation start and drop that row again if it was not requested.
+    solver_start <- .simulation_numeric_time(start, dimensions)
+    prepend_start <- solver_start < solver_time[[1]]
+    integration_time <- if (prepend_start) c(solver_start, solver_time) else solver_time
     propensity_validator <- if (identical(simulation_type, "hybrid")) {
         ".hybrid_validate_propensities"
     } else {
@@ -699,7 +738,7 @@ simulate.compphysiol_stochastic_model <- function(
             .hybrid_simulate(
                 stoichiometry = object$stoichiometry,
                 propensity_function = propfun,
-                time = solver_time,
+                time = integration_time,
                 y0 = y0,
                 parameters = solver_parameters,
                 partition = partition,
@@ -713,13 +752,14 @@ simulate.compphysiol_stochastic_model <- function(
             .ssa_simulate(
                 stoichiometry = object$stoichiometry,
                 propensity_function = propfun,
-                time = solver_time,
+                time = integration_time,
                 y0 = y0,
                 parameters = solver_parameters,
                 include_event_times = include_event_times,
                 max_events = max_events
             )
         }
+        if (prepend_start) trajectory <- trajectory[-1L, , drop = FALSE]
 
         states <- as.data.frame(trajectory)
         names(states) <- c("time", object$states$output_name)
@@ -775,6 +815,7 @@ simulate.compphysiol_stochastic_model <- function(
     ode_model,
     time,
     unit,
+    start = NULL,
     parameters,
     dimensions,
     envir,
@@ -789,10 +830,11 @@ simulate.compphysiol_stochastic_model <- function(
     time <- .process_nse_arg(time, envir = envir)
     time <- .simulation_apply_time_unit(time, unit)
     .simulation_validate_time(time)
+    start <- .simulation_resolve_start(start, time, unit)
 
     sim_parameters <- .simulation_parameters_object(parameters)
     merged_parameters <- .merge_ode_parameters(ode_model$parameters, sim_parameters)
-    .validate_interpolation_start(merged_parameters, time[[1]])
+    .validate_interpolation_start(merged_parameters, start)
     .simulation_check_free_parameters_available(ode_model, merged_parameters)
     if (isTRUE(check_unit_consistency)) {
         .ode_model_check_unit_consistency(ode_model, merged_parameters)
@@ -811,6 +853,7 @@ simulate.compphysiol_stochastic_model <- function(
         ode_model,
         odeinfo = odeinfo,
         time = time,
+        start = start,
         dimensions = dimensions,
         parameters = merged_parameters,
         engine = engine,
@@ -847,7 +890,7 @@ simulate.compphysiol_stochastic_model <- function(
 }
 
 .simulation_solve_ode_model <- function(
-    model, odeinfo, time, dimensions, parameters, engine = deSolve_engine(), ...
+    model, odeinfo, time, start, dimensions, parameters, engine = deSolve_engine(), ...
 ) {
     if (length(list(...))) {
         stop("Supply ODE solver options through deSolve_engine(), not simulate() or estimate().",
@@ -855,6 +898,7 @@ simulate.compphysiol_stochastic_model <- function(
     }
     solver_time <- attr(model, "prepared_solver_time") %||%
         .simulation_numeric_time(time, dimensions)
+    solver_start <- .simulation_numeric_time(start, dimensions)
     experiment_dosing <- attr(model, "experiment_dosing")
     prepared_events <- attr(model, "prepared_experiment_events")
     if (!is.null(prepared_events)) {
@@ -877,19 +921,23 @@ simulate.compphysiol_stochastic_model <- function(
         solver_args$fcontrol <- odeinfo$fcontrol
     }
 
+    # Integrate from the simulation start; output is reported at solver_time only.
+    integration_time <- sort(unique(c(solver_start, solver_time)))
     event_data <- odeinfo$events$data
     if (!is.null(event_data)) {
-        event_data <- event_data[event_data$time >= min(solver_time) &
-                                 event_data$time <= max(solver_time), , drop = FALSE]
+        .simulation_check_events_after_start(event_data$time, solver_start)
+        # Events after the last output time cannot affect the output.
+        event_data <- event_data[event_data$time <= max(solver_time), , drop = FALSE]
         event_data <- event_data[order(event_data$time), , drop = FALSE]
         odeinfo$events$data <- event_data
         # Keep coincident events separate; deSolve otherwise averages them.
         odeinfo$events$ties <- "ordered"
         solver_args$events <- odeinfo$events
-        solver_args$times <- sort(unique(c(solver_time, event_data$time)))
+        integration_time <- sort(unique(c(integration_time, event_data$time)))
     }
-    if (length(unique(solver_time)) == 1L) {
-        out <- matrix(c(solver_time[1], odeinfo$y0), nrow = 1L,
+    solver_args$times <- integration_time
+    if (length(integration_time) == 1L) {
+        out <- matrix(c(integration_time[1], odeinfo$y0), nrow = 1L,
                       dimnames = list(NULL, c("time", names(odeinfo$y0))))
     } else {
         out <- do.call(deSolve::ode, solver_args)
@@ -1024,6 +1072,61 @@ print.compphysiol_simulation_result <- function(x, ...) {
 .simulation_shorten_name <- function(name, width) {
     if (nchar(name) <= width) return(name)
     paste0(substr(name, 1, max(width - 3, 1)), "...")
+}
+
+.simulation_check_experiment_exclusive <- function(conflict) {
+    if (conflict) {
+        stop("experiment cannot be combined with time, unit, start, or parameters.", call. = FALSE)
+    }
+    invisible(NULL)
+}
+
+# Resolve the simulation start like an experiment start: NULL means zero in the
+# unit mode of `time`. A supplied start is converted to the unit of `time`.
+.simulation_resolve_start <- function(start, time, unit = NULL) {
+    time_has_units <- inherits(time, "units")
+    if (is.null(start)) {
+        start <- 0
+        if (time_has_units) {
+            start <- units::set_units(start, units::deparse_unit(time), mode = "standard")
+        }
+    }
+    if (!is.null(unit) && !inherits(start, "units")) {
+        start <- units::set_units(start, unit, mode = "standard")
+    }
+    if (!is.numeric(start) || length(start) != 1L || !is.finite(as.numeric(start))) {
+        stop("Argument 'start' must be a finite numeric scalar.", call. = FALSE)
+    }
+    if (inherits(start, "units") != time_has_units) {
+        stop("Arguments 'start' and 'time' must both have time units or both be unit-free.", call. = FALSE)
+    }
+    if (time_has_units) {
+        start <- tryCatch(
+            units::set_units(start, units::deparse_unit(time), mode = "standard"),
+            error = function(e) {
+                stop("Argument 'start' must have units compatible with 'time'.", call. = FALSE)
+            }
+        )
+    }
+    if (any(as.numeric(time) < as.numeric(start))) {
+        stop(
+            "Simulation output times cannot be before the simulation start (",
+            format(start), "). Supply an earlier 'start'.",
+            call. = FALSE
+        )
+    }
+    start
+}
+
+.simulation_check_events_after_start <- function(event_time, solver_start) {
+    if (any(event_time < solver_start)) {
+        stop(
+            "Dosing cannot be before the simulation start. ",
+            "Supply 'start' at or before the first dosing time.",
+            call. = FALSE
+        )
+    }
+    invisible(NULL)
 }
 
 .simulation_validate_time <- function(time) {

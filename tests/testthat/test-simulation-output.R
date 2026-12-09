@@ -212,7 +212,7 @@ test_that("only scheduled observable-time pairs are evaluated", {
     info$obsFuncs$C <- function(...) stop("Unrequested observable was evaluated")
     attr(m, "observation_schedule") <- .experiment_entry(e)$observations
     out <- .simulation_solve_ode_model(m, info, with_units(c(0, 1) [h]),
-        dimensions = list(time = "h", mass = "mg"), parameters = m$parameters)
+        start = with_units(0 [h]), dimensions = list(time = "h", mass = "mg"), parameters = m$parameters)
     expect_equal(calls, 1L)
     expect_equal(nrow(out$observables), 2L)
 })

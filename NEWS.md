@@ -1,5 +1,11 @@
 # compphysiol (development version)
 
+* Breaking: direct simulation with `time` now has a `start` argument and
+  integrates from it, as experiments do. It defaults to zero in the unit mode of
+  `time`, so doses before the first output time are no longer silently dropped.
+  Initial conditions now apply at the start rather than at the first output
+  time; pass `start` to keep the previous behaviour for later first times.
+  Output times and doses before the start are an error.
 * Fixed parametrized initial values ignoring parameter overrides in lowered
   models and in batched rxode2 simulation of experiments.
 * Faster simulation of experiments with time-dependent parameters.

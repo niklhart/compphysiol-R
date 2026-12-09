@@ -81,11 +81,15 @@ test_that("time-dependent volumes convert concentration initials at simulation s
         add_parameter(V0 = 2, mu = 0.1)
 
     expected <- 5 * exp(-0.1 * ((2:4) - 2))
-    result <- simulate(model, time = 2:4, engine = deSolve_engine())
+    result <- simulate(model, time = 2:4, start = 2, engine = deSolve_engine())
     expect_equal(result$observables$value, expected, tolerance = 1e-6)
 
+    # The default start is zero, not the first output time.
+    from_zero <- simulate(model, time = 2:4, engine = deSolve_engine())
+    expect_equal(from_zero$observables$value, 5 * exp(-0.1 * (2:4)), tolerance = 1e-6)
+
     if (compiled_backend_available("rxode2")) {
-        rxode <- simulate(model, time = 2:4, engine = rxode2_engine())
+        rxode <- simulate(model, time = 2:4, start = 2, engine = rxode2_engine())
         expect_equal(rxode$observables$value, expected, tolerance = 1e-6)
     }
 })

@@ -1098,6 +1098,194 @@ test_that("simulate preserves state units for infusion dosing", {
     expect_true(all(diff(out$states$a_drug_Central[6:11]) < units::set_units(0, "mg")))
 })
 
+start_test_model <- function() {
+    multiCompModel(ncomp = 1, type = "micro", unit = "mg") |>
+        add_dosing(time = c(0, 2) [h], amount = 100 [mg], cmt = "cen") |>
+        wire(what = "molec")
+}
+
+start_test_parameters <- function() {
+    parameters(kc0 = 0.2 [1/h], Vcen = 10 [L])
+}
+
+test_that("doses before the first output time take effect on all ODE routes", {
+    model <- start_test_model()
+    p <- start_test_parameters()
+    time <- with_units(c(1, 3) [h])
+    expected <- with_units(c(10 * exp(-0.2), 10 * exp(-0.6) + 10 * exp(-0.2)) [mg/L])
+
+    authored <- simulate(model, time = time, parameters = p)
+    expect_equal(authored$observables$value, expected, tolerance = 1e-6)
+    # Output is reported only at the requested times, not at the start.
+    expect_equal(authored$states$time, time)
+    expect_equal(authored$observables$time, time)
+
+    lowered <- simulate(to_ode_model(model), time = time, parameters = p)
+    expect_equal(lowered$observables$value, expected, tolerance = 1e-6)
+    compiled <- simulate(to_compiled_ode_model(model), time = time, parameters = p)
+    expect_equal(compiled$observables$value, expected, tolerance = 1e-6)
+
+    if (compiled_backend_available("rxode2")) {
+        rxode <- simulate(model, time = time, parameters = p, engine = rxode2_engine())
+        expect_equal(rxode$observables$value, expected, tolerance = 1e-5)
+        expect_equal(rxode$states$time, time)
+    }
+})
+
+test_that("a single output time after a dose integrates from the start", {
+    model <- start_test_model()
+    out <- simulate(model, time = 1 [h], parameters = start_test_parameters())
+    expect_equal(out$observables$value, with_units(10 * exp(-0.2) [mg/L]), tolerance = 1e-6)
+})
+
+test_that("infusions started before the first output time take effect", {
+    model <- compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 0, type = "amount") |>
+        add_dosing(cmt = "A", molec = "drug", time = 0, rate = 1, duration = 2)
+    out <- simulate(model, time = c(1, 3))
+    expect_equal(out$states$a_drug_A, c(1, 2), tolerance = 1e-8)
+})
+
+test_that("simulation start defaults to zero in the unit mode of time", {
+    model <- start_test_model()
+    p <- start_test_parameters()
+
+    # Output in minutes: the default start is 0 min, doses in hours still apply.
+    minutes <- simulate(model, time = c(60, 180) [min], parameters = p)
+    expect_equal(
+        minutes$observables$value,
+        with_units(c(10 * exp(-0.2), 10 * exp(-0.6) + 10 * exp(-0.2)) [mg/L]),
+        tolerance = 1e-6
+    )
+
+    unit_free <- compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 10, type = "amount") |>
+        add_transport(from = "A", to = "", const = "k") |>
+        add_parameter(k = 0.5)
+    out <- simulate(unit_free, time = c(1, 2))
+    expect_equal(out$states$a_drug_A, 10 * exp(-0.5 * c(1, 2)), tolerance = 1e-6)
+})
+
+test_that("explicit simulation start moves where initial conditions apply", {
+    model <- compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 10, type = "amount") |>
+        add_transport(from = "A", to = "", const = "k") |>
+        add_parameter(k = 0.5)
+    out <- simulate(model, time = c(1, 2), start = 1)
+    expect_equal(out$states$a_drug_A, 10 * exp(-0.5 * c(0, 1)), tolerance = 1e-6)
+
+    unit_model <- multiCompModel(ncomp = 1, type = "micro", unit = "mg") |>
+        add_dosing(time = 2 [h], amount = 100 [mg], cmt = "cen") |>
+        wire(what = "molec")
+    p <- start_test_parameters()
+    shorthand <- simulate(unit_model, time = c(2, 3) [h], start = 2 [h], parameters = p)
+    expect_equal(
+        shorthand$observables$value,
+        with_units(c(10, 10 * exp(-0.2)) [mg/L]),
+        tolerance = 1e-6
+    )
+    # `unit` applies to a unit-free start as well as to time.
+    via_unit <- simulate(unit_model, time = c(2, 3), unit = "h", start = 2, parameters = p)
+    expect_equal(via_unit$observables$value, shorthand$observables$value)
+    # A compatible start unit is converted to the unit of time.
+    in_minutes <- simulate(unit_model, time = c(2, 3) [h], start = 120 [min], parameters = p)
+    expect_equal(in_minutes$observables$value, shorthand$observables$value)
+})
+
+test_that("negative dosing times require an explicit earlier start", {
+    model <- compartment_model() |>
+        add_compartment(name = "A") |>
+        add_molecule(name = "drug", cmt = "A", initial = 0, type = "amount") |>
+        add_transport(from = "A", to = "", const = "k") |>
+        add_dosing(time = -1, amount = 100, cmt = "A", molec = "drug") |>
+        add_parameter(k = 0.5)
+
+    expect_error(simulate(model, time = c(0, 1)), "Dosing cannot be before the simulation start")
+    expect_error(
+        simulate(to_ode_model(model), time = c(0, 1)),
+        "Dosing cannot be before the simulation start"
+    )
+    expect_error(
+        simulate(to_compiled_ode_model(model), time = c(0, 1)),
+        "Dosing cannot be before the simulation start"
+    )
+    out <- simulate(model, time = c(0, 1), start = -1)
+    expect_equal(out$states$a_drug_A, 100 * exp(-0.5 * c(1, 2)), tolerance = 1e-6)
+
+    if (compiled_backend_available("rxode2")) {
+        expect_error(
+            simulate(model, time = c(0, 1), engine = rxode2_engine()),
+            "Dosing cannot be before the simulation start"
+        )
+        # rxode2 announces once per session where it initializes negative times.
+        rxode <- suppressWarnings(
+            simulate(model, time = c(0, 1), start = -1, engine = rxode2_engine())
+        )
+        expect_equal(rxode$states$a_drug_A, out$states$a_drug_A, tolerance = 1e-5)
+    }
+})
+
+test_that("simulate rejects invalid simulation starts", {
+    model <- start_test_model()
+    p <- start_test_parameters()
+
+    expect_error(
+        simulate(model, time = c(-1, 1) [h], parameters = p),
+        "Simulation output times cannot be before the simulation start"
+    )
+    expect_error(
+        simulate(model, time = c(1, 3) [h], start = 2 [h], parameters = p),
+        "Simulation output times cannot be before the simulation start"
+    )
+    expect_error(
+        simulate(model, time = c(1, 3) [h], start = c(0, 1) [h], parameters = p),
+        "'start' must be a finite numeric scalar"
+    )
+    expect_error(
+        simulate(model, time = c(1, 3) [h], start = NA_real_, parameters = p),
+        "'start' must be a finite numeric scalar"
+    )
+    expect_error(
+        simulate(model, time = c(1, 3) [h], start = 0, parameters = p),
+        "both have time units or both be unit-free"
+    )
+    expect_error(
+        simulate(model, time = c(1, 3) [h], start = 0 [mg], parameters = p),
+        "units compatible with 'time'"
+    )
+    e <- experiment(
+        parameters = p,
+        dosing = dosing(time = 0 [h], amount = 100 [mg], cmt = "cen"),
+        observations = observation_schedule(1 [h], "Ccen")
+    )
+    expect_error(
+        simulate(model, experiment = e, start = 0 [h]),
+        "experiment cannot be combined with time, unit, start, or parameters"
+    )
+})
+
+test_that("analytical and stochastic routes apply initial conditions at the start", {
+    model <- test_model_for_simulation()
+    time <- c(1, 2)
+    ode <- simulate(model, time = time)
+    analytical <- simulate(model, time = time, simulation_type = "analytical")
+    expect_equal(analytical$states, ode$states, tolerance = 1e-6)
+
+    # A fully deterministic hybrid partition reproduces the ODE solution.
+    hybrid <- simulate(model, time = time, simulation_type = "hybrid", partition = FALSE, seed = 1)
+    expect_equal(hybrid$states$time, time)
+    expect_equal(hybrid$states[-1], ode$states[-1], tolerance = 1e-4, ignore_attr = TRUE)
+
+    ssa <- simulate(model, time = time, simulation_type = "ssa", seed = 1)
+    expect_equal(ssa$states$time, time)
+
+    shifted <- simulate(model, time = time, start = 1, simulation_type = "analytical")
+    expect_equal(shifted$states[-1], simulate(model, time = c(0, 1))$states[-1], tolerance = 1e-6)
+})
+
 test_that("simulate returns observable trajectories", {
     model <- compartment_model() |>
         add_compartment(name = "Central", volume = "V") |>
