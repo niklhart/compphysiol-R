@@ -13,3 +13,6 @@ data-raw/demo/
 !/doc/estimation-api/
 /Meta/
 CLAUDE.md
+
+# Local benchmark reports (see AGENTS.md, Performance And The Hot Path)
+/benchmark-results/
