@@ -23,6 +23,18 @@ if (!has_nlmixr2) {
 solver_rtol <- 1e-10
 solver_atol <- 1e-10
 
+# Solver options are part of the engine; match the engine to the model class.
+simulation_engine <- function(model) {
+    if (inherits(model, "compphysiol_rxode2_model")) {
+        return(rxode2_engine(rtol = solver_rtol, atol = solver_atol))
+    }
+    deSolve_engine(
+        compiled = inherits(model, "compphysiol_desolve_compiled_model"),
+        rtol = solver_rtol,
+        atol = solver_atol
+    )
+}
+
 quick <- tolower(Sys.getenv("COMPPHYSIOL_BENCH_QUICK", "false")) %in%
     c("1", "true", "yes")
 fixed_replicates <- as.integer(Sys.getenv(
@@ -113,9 +125,9 @@ count_function_calls <- function(expr, fun) {
 
 one_compartment_model <- function() {
     compartment_model() |>
-        add_compartment("Central", volume = 1 [L]) |>
-        add_molecule("drug", cmt = "Central", initial = 100 [mg], type = "amount") |>
-        add_transport("Central", NULL, molec = "drug", const = "k") |>
+        add_compartment(name = "Central", volume = 1 [L]) |>
+        add_molecule(name = "drug", cmt = "Central", initial = 100 [mg], type = "amount") |>
+        add_transport(from = "Central", to = NULL, molec = "drug", const = "k") |>
         add_observable(C = c[drug, Central]) |>
         add_parameter(k = 0.2 [1/h])
 }
@@ -265,7 +277,7 @@ scenario_definition <- function(name) {
         )
     })
     names(studies) <- paste0("individual_", seq_along(studies))
-    studies <- do.call(experiments, studies)
+    studies <- do.call(c, studies)
 
     sigma_initial <- 2 * noise_scale
     sigma_truth <- noise_scale
@@ -312,19 +324,11 @@ likelihood_at <- function(model, definition, dynamic) {
         dynamic_name = definition$dynamic_name
     )
     runtime <- compphysiol:::.new_parameters(values[definition$dynamic_name])
-    studies <- lapply(unclass(definition$experiments), function(study) {
-        study$parameters <- compphysiol:::.merge_ode_parameters(
-            study$parameters, runtime
-        )
-        study
-    })
-    names(studies) <- names(definition$experiments)
-    studies <- do.call(experiments, studies)
+    studies <- overlay_parameter(definition$experiments, runtime)
     simulated <- simulate(
         model,
         experiment = studies,
-        rtol = solver_rtol,
-        atol = solver_atol
+        engine = simulation_engine(model)
     )
     compphysiol:::.estimation_likelihood(
         definition$experiments,
@@ -337,7 +341,7 @@ likelihood_at <- function(model, definition, dynamic) {
 compile_cached <- function(model, definition, runtime) {
     ode <- model$ode_model
     merged <- compphysiol:::.merge_ode_parameters(ode$parameters, runtime)
-    time <- definition$experiments[[1]]$observations$time
+    time <- as.list(definition$experiments)[[1]]$observations$time
     dimensions <- compphysiol:::.simulation_dimensions(
         ode,
         time = time,
@@ -354,10 +358,10 @@ compile_cached <- function(model, definition, runtime) {
 compile_rxode2_cached <- function(model, definition, runtime) {
     ode <- model$ode_model
     supplied <- compphysiol:::.merge_ode_parameters(
-        definition$experiments[[1]]$parameters, runtime
+        as.list(definition$experiments)[[1]]$parameters, runtime
     )
     merged <- compphysiol:::.merge_ode_parameters(ode$parameters, supplied)
-    time <- definition$experiments[[1]]$observations$time
+    time <- as.list(definition$experiments)[[1]]$observations$time
     dimensions <- compphysiol:::.simulation_dimensions(
         ode,
         time = time,
@@ -522,12 +526,16 @@ run_scenario <- function(scenario_name) {
     stopifnot(max(abs(fixed$nll - fixed$nll[[1]])) <= tolerance)
 
     cat("\nEnd-to-end estimation\n")
-    engine <- optim_engine(method = "L-BFGS-B", control = list(maxit = if (quick) 5 else 100))
-    rx_engine <- optim_engine(
+    optim_with <- function(simulation) optim_engine(
         method = "L-BFGS-B",
         control = list(maxit = if (quick) 5 else 100),
-        simulation = rxode2_engine(rtol = solver_rtol, atol = solver_atol)
+        simulation = simulation
     )
+    engine <- optim_with(deSolve_engine(rtol = solver_rtol, atol = solver_atol))
+    compiled_engine <- optim_with(
+        deSolve_engine(compiled = TRUE, rtol = solver_rtol, atol = solver_atol)
+    )
+    rx_engine <- optim_with(rxode2_engine(rtol = solver_rtol, atol = solver_atol))
     cold_estimation <- to_compiled_ode_model(ode)
     fit_routes <- list()
     if (!compiled_only) {
@@ -538,7 +546,7 @@ run_scenario <- function(scenario_name) {
     }
     fit_routes <- c(fit_routes, list(
         fit_route(
-            "deSolve", cold_estimation, definition, engine,
+            "deSolve", cold_estimation, definition, compiled_engine,
             compile_fun = ".compiled_ode_model_artifact"
         )
     ))
