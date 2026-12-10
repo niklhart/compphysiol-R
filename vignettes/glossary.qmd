@@ -287,10 +287,11 @@ export still chooses amount states when possible and concentration states when
 amount conversion is not available.
 
 Implementation anchor: reactions are represented by `compphysiol_reactions`
-objects created with `reactions()` or added with `add_reaction()`. Current reaction
-support covers construction, storage, printing, wildcard wiring, and numerical
-ODE export. Analytical export and unit checking for reactions are not
-implemented yet.
+objects created with `reactions()` or added with `add_reaction()`. Reactions
+take part in wiring, ODE export, and unit checking: a rate must have the
+unit of its declared concentration or amount representation per time.
+Analytical export treats first-order reactions like linear transports; other
+reactions are not linear and are not supported there.
 
 ## Equation
 
