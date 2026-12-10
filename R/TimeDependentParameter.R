@@ -9,6 +9,11 @@
 #' scheduled time is an error, while the final value is carried forward after
 #' the last scheduled time.
 #'
+#' A parameter uses one interpolation method across the model and all
+#' experiments. When experiments are simulated or used for estimation with
+#' deSolve, all time-dependent parameters must also share one method; rxode2
+#' allows a different method for each parameter.
+#'
 #' @param time Unique finite numeric times, optionally with compatible units.
 #'   Supports unit shorthand such as `c(0, 24) [h]`.
 #' @param value Finite numeric values of the same length as `time`, optionally

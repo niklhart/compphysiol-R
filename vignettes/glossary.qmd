@@ -351,6 +351,9 @@ The interpolation method belongs to the parameter slot used by a prepared
 model. Experiments may supply different schedules for that slot, but they must
 use the same method. A scalar experiment value for a time-dependent slot is
 treated as a constant profile beginning at that experiment's initial time.
+With experiments, the deSolve engine additionally requires all time-dependent
+parameters to share one interpolation method, whereas rxode2 allows a
+different method for each parameter.
 Compiled models contain the slot and its interpolation behavior, while profile
 times and values remain experiment inputs and can differ between individuals.
 
