@@ -30,6 +30,11 @@ bare name; the current value is selected at the solver's current time.
 Times are sorted together with their values. Evaluation before the first
 scheduled time is an error, while the final value is carried forward after
 the last scheduled time.
+
+A parameter uses one interpolation method across the model and all
+experiments. When experiments are simulated or used for estimation with
+deSolve, all time-dependent parameters must also share one method; rxode2
+allows a different method for each parameter.
 }
 \examples{
 # Body weight increasing linearly over one day
