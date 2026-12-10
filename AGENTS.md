@@ -35,6 +35,7 @@ Guidance for AI coding agents working on `compphysiol`, an R package for computa
   - `Refs #N` for commits that contribute to an issue without resolving it.
 - A pull request description lists the issues it fixes or refers to, using the same keywords, and carries checklists for follow-ups that must be settled before merging.
 - File a new issue only after the user agreed to its content; show the title and labels first.
+- Handoffs from other projects arrive in `doc/handoffs/` (not tracked by git). Reproduce each item with a synthetic example before proposing issues. Once every item in the folder is solved, documented, or filed as an issue, tell the user that the folder can be emptied; do not delete handoff files yourself.
 
 ## S3 Construction And Validity
 
