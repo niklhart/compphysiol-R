@@ -25,6 +25,7 @@ Guidance for AI coding agents working on `compphysiol`, an R package for computa
 - Do not regenerate `sysdata.rda` or derived data unless the task is specifically about package data. Data build scripts live in `data-raw/`.
 - The repo uses `renv`; avoid changing `renv.lock` unless dependency changes are intentional.
 - Never work on the `main` branch. If asked to do a change and the current branch is `main`, abort and notify about that a branch change was forgotten.
+- Never merge into `main`. Merging `development` into `main` is part of a release and is done by the maintainer.
 
 ## Issues, Commits And Pull Requests
 
