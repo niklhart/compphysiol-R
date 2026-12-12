@@ -24,3 +24,4 @@
 ^CRAN-SUBMISSION$
 ^CLAUDE\.md$
 ^benchmark-results$
+^_dependencies\.R$
