@@ -74,3 +74,52 @@ test_that("model unit registration rejects unsupported definitions and compound 
     expect_error(register_model_unit("cell per L"), "single unit symbol")
     expect_error(register_model_unit("cell_per_L"), "single unit symbol")
 })
+
+test_that("custom units are recognised without the udunits database", {
+    # units::valid_udunits() needs the suggested package xml2 (#15).
+    local_mocked_bindings(
+        valid_udunits = function(...) stop("valid_udunits() must not be called"),
+        .package = "units"
+    )
+    reset_model_unit_registry()
+    on.exit(units::remove_unit("xmlcell"), add = TRUE)
+    install_model_unit("xmlcell")
+
+    expect_true(.can_convert_symbol_to_base("mg"))
+    expect_true(.can_convert_symbol_to_base("rad"))
+    expect_false(.can_convert_symbol_to_base("xmlcell"))
+
+    model <- compartment_model() |>
+        add_compartment(name = "cen", volume = 2 [L]) |>
+        add_molecule(name = "D", cmt = "cen", type = "amount", initial = 4 [xmlcell]) |>
+        add_transport(from = "cen", to = NULL, const = "k") |>
+        add_parameter(k = 0.5 [1/h]) |>
+        add_observable(C = c[D, cen])
+    out <- simulate(model, time = c(0, 2) [h])
+    expect_equal(
+        subset(out$observables, observable == "C")$value,
+        units::set_units(2 * exp(-c(0, 1)), "xmlcell/L", mode = "standard")
+    )
+})
+
+test_that("custom-unit detection agrees with the udunits database", {
+    skip_on_cran()
+    skip_if_not_installed("xml2")
+    db <- suppressMessages(units::valid_udunits())
+    db_symbols <- unique(db$symbol[nzchar(db$symbol)])
+    # The rule used before #15: base symbols of the simplified conversion must
+    # occur in the udunits database.
+    database_rule <- function(symbol) {
+        value <- try(units::set_units(1, symbol, mode = "standard"), silent = TRUE)
+        if (inherits(value, "try-error")) return(FALSE)
+        converted <- try(units::convert_to_base(value), silent = TRUE)
+        if (inherits(converted, "try-error")) return(FALSE)
+        base <- units(converted)
+        all(c(base$numerator, base$denominator) %in% db_symbols)
+    }
+    symbols <- c(db_symbols, "mg/L", "L/h/kg", "umol/L", "percent")
+    expect_identical(
+        vapply(symbols, .can_convert_symbol_to_base, logical(1)),
+        vapply(symbols, database_rule, logical(1))
+    )
+})

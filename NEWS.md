@@ -1,5 +1,8 @@
 # compphysiol (development version)
 
+* Fixed simulation and estimation failing with "package 'xml2' is required"
+  when the suggested package xml2 of units is not installed. Custom units are
+  now recognised without reading the udunits database.
 * Breaking: direct simulation with `time` now has a `start` argument and
   integrates from it, as experiments do. It defaults to zero in the unit mode of
   `time`, so doses before the first output time are no longer silently dropped.
