@@ -54,11 +54,32 @@ test_that("binding matches row-wise binding for unit-bearing and plain columns",
     expect_bind_identical(bind_table(), bind_table(), bind_table())
     expect_bind_identical(bind_table())
     expect_bind_identical(mixed, mixed)
-    expect_bind_identical(mixed, bind_table())
-    expect_bind_identical(mixed, bind_table(observable = "C", value = bind_u(c(3, 4), "mg/L")), bind_table())
     expect_bind_identical(
         data.frame(time = 1:2, observable = "A", value = c(1, 2)),
         data.frame(time = 3:4, observable = "A", value = c(3, 4))
+    )
+})
+
+test_that("binding keeps the units of values appended to mixed units", {
+    # Row-wise binding drops these units with units 1.0-1 (#16), so the value
+    # column is checked explicitly and only the other columns against rbind().
+    mixed <- bind_table(observable = c("A", "C"),
+                        value = units::mixed_units(c(1, 3), c("mg", "mg/L")))
+    expect_mixed_value <- function(tables, labels, values) {
+        out <- do.call(bind_new, tables)
+        reference <- bind_reference(tables, paste0("e", seq_along(tables)))
+        expect_identical(out[names(out) != "value"], reference[names(reference) != "value"])
+        expect_s3_class(out$value, "mixed_units")
+        expect_equal(unit_labels(out$value), labels)
+        expect_equal(unit_values(out$value), values)
+    }
+    expect_mixed_value(
+        list(mixed, bind_table()),
+        c("mg", "mg L-1", "mg", "mg"), c(1, 3, 1, 2)
+    )
+    expect_mixed_value(
+        list(mixed, bind_table(observable = "C", value = bind_u(c(3, 4), "mg/L")), bind_table()),
+        c("mg", "mg L-1", "mg L-1", "mg L-1", "mg", "mg"), c(1, 3, 3, 4, 1, 2)
     )
 })
 
