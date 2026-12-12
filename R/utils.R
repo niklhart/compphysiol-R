@@ -364,23 +364,21 @@ with_units <- function(expr) {
     unit_value <- try(units::set_units(1, symbol, mode = "standard"), silent = TRUE)
     if (inherits(unit_value, "try-error")) return(FALSE)
 
-    converted <- try(units::convert_to_base(unit_value), silent = TRUE)
-    if (inherits(converted, "try-error")) return(FALSE)
-
-    # units <= 1.0-1 fails above for units added via install_unit(); later
-    # versions convert them to themselves. Base symbols outside the udunits
-    # database therefore also mark a custom unit.
-    base <- units(converted)
-    all(c(base$numerator, base$denominator) %in% .udunits_symbols())
-}
-
-.udunits_symbols <- function() {
-    if (is.null(.the$udunits_symbols)) {
-        db <- suppressMessages(units::valid_udunits())
-        .the$udunits_symbols <- unique(db$symbol[nzchar(db$symbol)])
+    # Without simplification, a standard unit reduces to udunits' base units.
+    # Units added via install_unit() fail here (units <= 1.0-1) or convert to
+    # themselves (later versions), so a remaining non-base symbol marks a
+    # custom unit. Logarithmic units (bel) only convert in simplified form.
+    converted <- try(units::convert_to_base(unit_value, simplify = FALSE), silent = TRUE)
+    if (inherits(converted, "try-error")) {
+        simplified <- try(units::convert_to_base(unit_value), silent = TRUE)
+        return(!inherits(simplified, "try-error"))
     }
-    .the$udunits_symbols
+    base <- units(converted)
+    all(c(base$numerator, base$denominator) %in% .udunits_base_symbols)
 }
+
+# Base units of the udunits database: the SI base units plus the radian.
+.udunits_base_symbols <- c("m", "kg", "s", "A", "K", "mol", "cd", "rad")
 
 .cancel_unit_symbols <- function(var, symbols) {
     if (nrow(symbols) == 0) return(var)
