@@ -13,7 +13,7 @@ jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
 
-    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.units && ', units dev' || '' }})
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.units && ', units dev' || '' }}${{ matrix.config.suggests-only && ', suggests only' || '' }})
 
     strategy:
       fail-fast: false
@@ -26,12 +26,20 @@ jobs:
           - {os: ubuntu-latest,   r: 'oldrel-1'}
           # compphysiol wraps units throughout; also check against its development version
           - {os: ubuntu-latest,   r: 'release', units: 'github::r-quantities/units'}
+          # R CMD check sees only our dependencies and Suggests (and their hard
+          # dependencies), as in CRAN's noSuggests checks; catches runtime use of
+          # packages that a dependency only suggests.
+          - {os: ubuntu-latest,   r: 'release', suggests-only: true}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       # Run the full test suite in CI, including tests skipped on CRAN.
       NOT_CRAN: true
       R_KEEP_PKG_SOURCE: yes
+      # renv manages the local development environment only; CI installs the
+      # dependencies declared in DESCRIPTION.
+      RENV_CONFIG_AUTOLOADER_ENABLED: false
+      _R_CHECK_SUGGESTS_ONLY_: ${{ matrix.config.suggests-only && 'true' || 'false' }}
 
     steps:
       - uses: actions/checkout@v4

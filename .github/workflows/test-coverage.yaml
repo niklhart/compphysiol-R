@@ -17,6 +17,8 @@ jobs:
       # Run the full test suite in CI, including tests skipped on CRAN.
       NOT_CRAN: true
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # renv manages the local development environment only.
+      RENV_CONFIG_AUTOLOADER_ENABLED: false
       
     steps:
       - uses: actions/checkout@v4
