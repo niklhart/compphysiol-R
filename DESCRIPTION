@@ -22,7 +22,7 @@ Imports:
     deSolve,
     expm,
     stats,
-    units
+    units (>= 1.0-0)
 Description: Tools for building, simulating and estimating compartmental,
     physiologically based pharmacokinetic/pharmacodynamic (PBPK/PD) and
     systems biology models. Models are assembled from explicit components

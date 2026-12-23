@@ -6,6 +6,9 @@
   and did not report unregistered ones. The fix was released in 0.5.7, which
   was published on GitHub only; this release brings it and the other changes of
   0.5.7 to CRAN.
+* compphysiol now declares its requirement of units >= 1.0-0, the first
+  version with `units::convert_to_base()`. With older units versions,
+  installation succeeded but simulation and estimation failed.
 
 # compphysiol 0.5.7
 
