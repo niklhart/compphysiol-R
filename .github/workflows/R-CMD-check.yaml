@@ -13,7 +13,7 @@ jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
 
-    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.units && ', units dev' || '' }}${{ matrix.config.suggests-only && ', suggests only' || '' }})
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.units && format(', units {0}', matrix.config.units) || '' }}${{ matrix.config.suggests-only && ', suggests only' || '' }})
 
     strategy:
       fail-fast: false
@@ -24,8 +24,10 @@ jobs:
           - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,   r: 'release'}
           - {os: ubuntu-latest,   r: 'oldrel-1'}
-          # compphysiol wraps units throughout; also check against its development version
-          - {os: ubuntu-latest,   r: 'release', units: 'github::r-quantities/units'}
+          # compphysiol wraps units throughout; also check against the development
+          # version of units and against the minimum version declared in DESCRIPTION.
+          - {os: ubuntu-latest,   r: 'release', units: 'dev'}
+          - {os: ubuntu-latest,   r: 'release', units: 'minimum'}
           # R CMD check sees only our dependencies and Suggests (and their hard
           # dependencies), as in CRAN's noSuggests checks; catches runtime use of
           # packages that a dependency only suggests.
@@ -52,11 +54,43 @@ jobs:
           http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
 
+      - name: Select units version
+        shell: Rscript {0}
+        env:
+          UNITS_VERSION: ${{ matrix.config.units }}
+        run: |
+          choice <- Sys.getenv("UNITS_VERSION", "cran")
+          if (!nzchar(choice)) choice <- "cran"
+          ref <- switch(
+            choice,
+            cran = "any::units",
+            dev = "github::r-quantities/units",
+            minimum = {
+              imports <- read.dcf("DESCRIPTION", fields = "Imports")[[1]]
+              bound <- regmatches(imports, regexec("\\bunits\\s*\\(>=\\s*([^)[:space:]]+)\\s*\\)", imports, perl = TRUE))[[1]]
+              if (length(bound) < 2) stop("DESCRIPTION declares no minimum version of units in Imports.")
+              cat("UNITS_MINIMUM=", bound[[2]], "\n", file = Sys.getenv("GITHUB_ENV"), sep = "", append = TRUE)
+              paste0("units@", bound[[2]])
+            },
+            stop("Unknown units choice: ", choice)
+          )
+          cat("UNITS_REF=", ref, "\n", file = Sys.getenv("GITHUB_ENV"), sep = "", append = TRUE)
+
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, ${{ matrix.config.units || 'any::units' }}, local::.
+          extra-packages: any::rcmdcheck, ${{ env.UNITS_REF }}, local::.
           needs: check
           cache: always
+
+      - name: Confirm minimum units version
+        if: matrix.config.units == 'minimum'
+        shell: Rscript {0}
+        run: |
+          installed <- packageVersion("units")
+          print(installed)
+          if (installed != package_version(Sys.getenv("UNITS_MINIMUM"))) {
+            stop("Installed units ", installed, " instead of the minimum ", Sys.getenv("UNITS_MINIMUM"), ".")
+          }
 
       - uses: r-lib/actions/check-r-package@v2
         with:
