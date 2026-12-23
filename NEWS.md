@@ -1,4 +1,11 @@
-# compphysiol (development version)
+# compphysiol 0.5.8
+
+* Fixed the CRAN check failure of 0.5.6 with units >= 1.1-0. These units
+  versions convert a unit added by `units::install_unit()` to itself instead of
+  failing, so compphysiol 0.5.6 no longer recognised such units as custom units
+  and did not report unregistered ones. The fix was released in 0.5.7, which
+  was published on GitHub only; this release brings it and the other changes of
+  0.5.7 to CRAN.
 
 # compphysiol 0.5.7
 
